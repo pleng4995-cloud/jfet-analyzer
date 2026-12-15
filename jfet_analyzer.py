@@ -5,8 +5,11 @@ Units used throughout: volts (V), milliamps (mA), and kilo-ohms (kOhm).
 
 from __future__ import annotations
 
+import argparse
 import math
+import sys
 import warnings
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 
@@ -186,3 +189,134 @@ def plot_transfer(
             plt.show()
     finally:
         plt.close(figure)
+
+
+def format_report(inputs: JFETInputs, qpoint: QPoint) -> str:
+    """Format the Q-point report for the CLI."""
+    a = inputs.rs_kohm / inputs.vp_v
+    coeff_a = inputs.idss_ma * a * a
+    coeff_b = 2.0 * inputs.idss_ma * a - 1.0
+    coeff_c = inputs.idss_ma
+    sign_b = "+" if coeff_b >= 0 else "-"
+
+    lines = [
+        "JFET Self-Bias Analyzer (N-channel)",
+        f"Inputs: VDD={inputs.vdd_v:g} V, RD={inputs.rd_kohm:g} kOhm, "
+        f"RS={inputs.rs_kohm:g} kOhm, IDSS={inputs.idss_ma:g} mA, "
+        f"VP={inputs.vp_v:g} V",
+        "",
+        f"Quadratic: {coeff_a:.4f}*ID^2 {sign_b} {abs(coeff_b):.4f}*ID "
+        f"+ {coeff_c:.4f} = 0",
+        "Roots: " + ", ".join(f"ID = {root:.4f} mA" for root in qpoint.roots_ma),
+    ]
+
+    rejected_roots = [
+        root
+        for root in qpoint.roots_ma
+        if abs(root - qpoint.selected_root_ma) > 1e-9
+    ]
+    for root in rejected_roots:
+        vgs = -root * inputs.rs_kohm
+        reasons = []
+        if root <= 0:
+            reasons.append("ID <= 0")
+        if root > inputs.idss_ma:
+            reasons.append("ID > IDSS")
+        if not inputs.vp_v <= vgs <= 0:
+            reasons.append(f"VGS = {vgs:.4f} V outside [VP, 0]")
+        lines.append(
+            f"Rejected root: ID = {root:.4f} mA ({'; '.join(reasons)})"
+        )
+
+    check_ok = qpoint.vdsq_v >= qpoint.vgsq_v - inputs.vp_v
+    lines.extend(
+        [
+            f"Selected: IDQ = {qpoint.idq_ma:.4f} mA "
+            f"(VGSQ = {qpoint.vgsq_v:.4f} V)",
+            "",
+            "Q-point:",
+            f"  VGSQ = {qpoint.vgsq_v:.4f} V",
+            f"  IDQ  = {qpoint.idq_ma:.4f} mA",
+            f"  VDSQ = {qpoint.vdsq_v:.4f} V",
+            f"  Region: {qpoint.region}",
+            f"  Check: VDS ({qpoint.vdsq_v:.4f} V) >= VGS - VP "
+            f"({qpoint.vgsq_v - inputs.vp_v:.4f} V) -> "
+            f"{'OK' if check_ok else 'FAIL'}",
+        ]
+    )
+
+    if qpoint.region == "Ohmic":
+        lines.append(
+            "WARNING: Ohmic region - the saturation model is not valid "
+            "for this Q-point."
+        )
+    if qpoint.region == "Invalid (VDS < 0)":
+        lines.append("WARNING: VDS < 0 - check VDD, RD, and RS.")
+    return "\n".join(lines)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entry point."""
+    parser = argparse.ArgumentParser(
+        description="N-channel JFET self-bias analyzer"
+    )
+    parser.add_argument(
+        "--vdd", type=float, required=True, help="Drain supply voltage [V]"
+    )
+    parser.add_argument(
+        "--rd", type=float, required=True, help="Drain resistor [kOhm]"
+    )
+    parser.add_argument(
+        "--rs", type=float, required=True, help="Source resistor [kOhm]"
+    )
+    parser.add_argument("--idss", type=float, required=True, help="IDSS [mA]")
+    parser.add_argument(
+        "--vp",
+        type=float,
+        required=True,
+        help="Pinch-off voltage [V], negative",
+    )
+    parser.add_argument(
+        "--plot", default="transfer_curve.png", help="Plot output path"
+    )
+    parser.add_argument(
+        "--show",
+        action="store_true",
+        help="Show the plot window after saving",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        inputs = validate_inputs(
+            vdd_v=args.vdd,
+            rd_kohm=args.rd,
+            rs_kohm=args.rs,
+            idss_ma=args.idss,
+            vp_v=args.vp,
+        )
+        qpoint = solve_qpoint(inputs)
+        print(format_report(inputs, qpoint))
+        vgs, id_curve = transfer_curve(inputs.vp_v, inputs.idss_ma)
+        plot_transfer(
+            vgs,
+            id_curve,
+            qpoint,
+            inputs.rs_kohm,
+            path=args.plot,
+            show=args.show,
+        )
+        print(f"\nTransfer curve saved: {args.plot}")
+        return 0
+    except ImportError as exc:
+        print(
+            f"Error: matplotlib is required for plotting ({exc})",
+            file=sys.stderr,
+        )
+        return 1
+    except (ValueError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

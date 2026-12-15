@@ -1,11 +1,15 @@
 import math
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 from jfet_analyzer import (
     JFETInputs,
     classify_region,
+    format_report,
     plot_transfer,
     solve_qpoint,
     transfer_curve,
@@ -155,3 +159,63 @@ class TestPlotTransfer(unittest.TestCase):
         path = os.path.join(tempfile.gettempdir(), "no_such_dir_jfet_test", "plot.png")
         with self.assertRaises(OSError):
             plot_transfer(vgs, ids, qpoint, inputs.rs_kohm, path=path, show=False)
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+class TestFormatReport(unittest.TestCase):
+    def test_report_contains_values_and_units(self):
+        inputs = validate_inputs(vdd_v=20, rd_kohm=2, rs_kohm=1, idss_ma=8, vp_v=-4)
+        report = format_report(inputs, solve_qpoint(inputs))
+        for text in ("VGSQ", "IDQ", "VDSQ", "Saturation", "V", "mA"):
+            self.assertIn(text, report)
+
+    def test_ohmic_report_warns_about_model(self):
+        inputs = validate_inputs(vdd_v=7, rd_kohm=2, rs_kohm=1, idss_ma=8, vp_v=-4)
+        report = format_report(inputs, solve_qpoint(inputs))
+        self.assertIn("Ohmic", report)
+        self.assertIn("saturation model", report.lower())
+
+
+class TestCLI(unittest.TestCase):
+    def test_cli_smoke(self):
+        plot_path = os.path.join(tempfile.gettempdir(), "jfet_cli_test.png")
+        result = subprocess.run(
+            [
+                sys.executable,
+                "jfet_analyzer.py",
+                "--vdd", "20",
+                "--rd", "2",
+                "--rs", "1",
+                "--idss", "8",
+                "--vp", "-4",
+                "--plot", plot_path,
+            ],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("VGSQ", result.stdout)
+        self.assertIn("IDQ", result.stdout)
+        self.assertIn("VDSQ", result.stdout)
+        self.assertTrue(os.path.exists(plot_path))
+
+    def test_non_numeric_argument_exits_2(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "jfet_analyzer.py",
+                "--vdd", "abc",
+                "--rd", "2",
+                "--rs", "1",
+                "--idss", "8",
+                "--vp", "-4",
+            ],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn("Traceback", result.stderr)
