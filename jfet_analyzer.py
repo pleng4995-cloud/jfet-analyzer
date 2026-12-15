@@ -115,10 +115,14 @@ def solve_qpoint(inputs: JFETInputs) -> QPoint:
         raise ValueError("No real solution for the self-bias quadratic")
 
     sqrt_discriminant = math.sqrt(discriminant)
-    roots = [
-        (-coeff_b - sqrt_discriminant) / (2.0 * coeff_a),
-        (-coeff_b + sqrt_discriminant) / (2.0 * coeff_a),
-    ]
+    if coeff_a == 0.0:
+        # The quadratic underflowed to a linear equation; the physical limit is ID = IDSS.
+        roots = [coeff_c / -coeff_b]
+    else:
+        large_root = (-coeff_b + sqrt_discriminant) / (2.0 * coeff_a)
+        # Stable form for the small root: avoids subtracting nearly equal numbers.
+        small_root = (2.0 * coeff_c) / (-coeff_b + sqrt_discriminant)
+        roots = [small_root, large_root]
 
     valid_roots = []
     for root in roots:

@@ -137,6 +137,33 @@ class TestSolveQPoint(unittest.TestCase):
         self.assertLessEqual(qpoint.vgsq_v, 0)
         self.assertGreaterEqual(qpoint.vgsq_v, -10)
 
+    def test_small_rs_uses_stable_root(self):
+        for rs in (1e-6, 1e-7):
+            with self.subTest(rs=rs):
+                qpoint = solve_qpoint(
+                    validate_inputs(
+                        vdd_v=20,
+                        rd_kohm=0,
+                        rs_kohm=rs,
+                        idss_ma=8,
+                        vp_v=-4,
+                    )
+                )
+                self.assertAlmostEqual(qpoint.idq_ma, 8.0, delta=1e-4)
+                self.assertAlmostEqual(qpoint.vgsq_v, 0.0, delta=1e-4)
+
+    def test_underflow_does_not_raise_zero_division(self):
+        qpoint = solve_qpoint(
+            validate_inputs(
+                vdd_v=20,
+                rd_kohm=0,
+                rs_kohm=1e-300,
+                idss_ma=8,
+                vp_v=-4,
+            )
+        )
+        self.assertAlmostEqual(qpoint.idq_ma, 8.0, delta=1e-3)
+
 
 class TestPlotTransfer(unittest.TestCase):
     def _qpoint(self):
