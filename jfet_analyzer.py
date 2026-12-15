@@ -174,8 +174,9 @@ def plot_transfer(
         axes.annotate(
             f"Q ({qpoint.vgsq_v:.2f} V, {qpoint.idq_ma:.2f} mA)",
             xy=(qpoint.vgsq_v, qpoint.idq_ma),
-            xytext=(10, 10),
+            xytext=(-10, 10),
             textcoords="offset points",
+            ha="right",
         )
         axes.set_xlabel("VGS (V)")
         axes.set_ylabel("ID (mA)")
