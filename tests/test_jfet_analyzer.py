@@ -1,9 +1,12 @@
 import math
+import os
+import tempfile
 import unittest
 
 from jfet_analyzer import (
     JFETInputs,
     classify_region,
+    plot_transfer,
     solve_qpoint,
     transfer_curve,
     validate_inputs,
@@ -129,3 +132,26 @@ class TestSolveQPoint(unittest.TestCase):
         self.assertLess(qpoint.idq_ma, 0.1)
         self.assertLessEqual(qpoint.vgsq_v, 0)
         self.assertGreaterEqual(qpoint.vgsq_v, -10)
+
+
+class TestPlotTransfer(unittest.TestCase):
+    def _qpoint(self):
+        inputs = validate_inputs(vdd_v=20, rd_kohm=2, rs_kohm=1, idss_ma=8, vp_v=-4)
+        return inputs, solve_qpoint(inputs)
+
+    def test_plot_file_is_created(self):
+        inputs, qpoint = self._qpoint()
+        vgs, ids = transfer_curve(inputs.vp_v, inputs.idss_ma)
+        path = os.path.join(tempfile.gettempdir(), "jfet_plot_test.png")
+        if os.path.exists(path):
+            os.remove(path)
+        plot_transfer(vgs, ids, qpoint, inputs.rs_kohm, path=path, show=False)
+        self.assertTrue(os.path.exists(path))
+        self.assertGreater(os.path.getsize(path), 0)
+
+    def test_unwritable_path_raises_oserror(self):
+        inputs, qpoint = self._qpoint()
+        vgs, ids = transfer_curve(inputs.vp_v, inputs.idss_ma)
+        path = os.path.join(tempfile.gettempdir(), "no_such_dir_jfet_test", "plot.png")
+        with self.assertRaises(OSError):
+            plot_transfer(vgs, ids, qpoint, inputs.rs_kohm, path=path, show=False)

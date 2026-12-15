@@ -139,3 +139,50 @@ def solve_qpoint(inputs: JFETInputs) -> QPoint:
         roots_ma=roots,
         selected_root_ma=selected_root,
     )
+
+
+def plot_transfer(
+    vgs: list[float],
+    id_curve: list[float],
+    qpoint: QPoint,
+    rs_kohm: float,
+    path: str,
+    show: bool = False,
+) -> None:
+    """Plot the transfer characteristic, self-bias line, and Q-point."""
+    import matplotlib
+
+    if not show:
+        matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    figure, axes = plt.subplots(figsize=(8, 5))
+    try:
+        axes.plot(vgs, id_curve, label="Transfer characteristic")
+        bias_id = [-vgs_value / rs_kohm for vgs_value in vgs]
+        axes.plot(vgs, bias_id, "--", label="Self-bias line")
+        axes.plot(
+            qpoint.vgsq_v,
+            qpoint.idq_ma,
+            "o",
+            markersize=8,
+            label="Q-point",
+        )
+        axes.annotate(
+            f"Q ({qpoint.vgsq_v:.2f} V, {qpoint.idq_ma:.2f} mA)",
+            xy=(qpoint.vgsq_v, qpoint.idq_ma),
+            xytext=(10, 10),
+            textcoords="offset points",
+        )
+        axes.set_xlabel("VGS (V)")
+        axes.set_ylabel("ID (mA)")
+        axes.set_title("N-channel JFET Self-Bias - Transfer Characteristic")
+        axes.set_ylim(bottom=0)
+        axes.grid(True)
+        axes.legend()
+        figure.tight_layout()
+        figure.savefig(path)
+        if show:
+            plt.show()
+    finally:
+        plt.close(figure)
