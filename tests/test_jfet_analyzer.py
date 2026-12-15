@@ -1,7 +1,13 @@
 import math
 import unittest
 
-from jfet_analyzer import JFETInputs, transfer_curve, validate_inputs
+from jfet_analyzer import (
+    JFETInputs,
+    classify_region,
+    solve_qpoint,
+    transfer_curve,
+    validate_inputs,
+)
 
 
 class TestTransferCurve(unittest.TestCase):
@@ -65,3 +71,61 @@ class TestValidateInputs(unittest.TestCase):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):
                     validate_inputs(vdd_v=bad, rd_kohm=2, rs_kohm=1, idss_ma=8, vp_v=-4)
+
+
+class TestClassifyRegion(unittest.TestCase):
+    def test_saturation(self):
+        self.assertEqual(classify_region(vds_v=14, vgs_v=-2, vp_v=-4), "Saturation (Pinch-off)")
+
+    def test_ohmic(self):
+        self.assertEqual(classify_region(vds_v=1, vgs_v=-2, vp_v=-4), "Ohmic")
+
+    def test_invalid_vds(self):
+        self.assertEqual(classify_region(vds_v=-1, vgs_v=-2, vp_v=-4), "Invalid (VDS < 0)")
+
+    def test_cutoff(self):
+        self.assertEqual(classify_region(vds_v=10, vgs_v=-4, vp_v=-4), "Cut-off")
+
+
+class TestSolveQPoint(unittest.TestCase):
+    def _inputs(self, **overrides):
+        values = dict(vdd_v=20, rd_kohm=2, rs_kohm=1, idss_ma=8, vp_v=-4)
+        values.update(overrides)
+        return validate_inputs(**values)
+
+    def test_hand_example(self):
+        qpoint = solve_qpoint(self._inputs())
+        self.assertAlmostEqual(qpoint.vgsq_v, -2.0)
+        self.assertAlmostEqual(qpoint.idq_ma, 2.0)
+        self.assertAlmostEqual(qpoint.vdsq_v, 14.0)
+        self.assertEqual(qpoint.region, "Saturation (Pinch-off)")
+
+    def test_spurious_root_is_rejected(self):
+        qpoint = solve_qpoint(self._inputs())
+        self.assertEqual(len(qpoint.roots_ma), 2)
+        self.assertAlmostEqual(qpoint.selected_root_ma, 2.0)
+        self.assertTrue(any(abs(root - 8.0) < 1e-6 for root in qpoint.roots_ma))
+
+    def test_ohmic_region(self):
+        qpoint = solve_qpoint(self._inputs(vdd_v=7))
+        self.assertAlmostEqual(qpoint.vdsq_v, 1.0)
+        self.assertEqual(qpoint.region, "Ohmic")
+
+    def test_invalid_vds(self):
+        qpoint = solve_qpoint(self._inputs(vdd_v=5))
+        self.assertAlmostEqual(qpoint.vdsq_v, -1.0)
+        self.assertEqual(qpoint.region, "Invalid (VDS < 0)")
+
+    def test_boundary_is_saturation(self):
+        qpoint = solve_qpoint(self._inputs(vdd_v=8))
+        self.assertAlmostEqual(qpoint.vdsq_v, 2.0)
+        self.assertEqual(qpoint.region, "Saturation (Pinch-off)")
+
+    def test_extreme_but_valid_values(self):
+        qpoint = solve_qpoint(
+            validate_inputs(vdd_v=20, rd_kohm=0, rs_kohm=100, idss_ma=0.1, vp_v=-10)
+        )
+        self.assertGreater(qpoint.idq_ma, 0)
+        self.assertLess(qpoint.idq_ma, 0.1)
+        self.assertLessEqual(qpoint.vgsq_v, 0)
+        self.assertGreaterEqual(qpoint.vgsq_v, -10)

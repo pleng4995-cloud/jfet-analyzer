@@ -88,3 +88,54 @@ def transfer_curve(
     vgs_values = [vp_v + (0.0 - vp_v) * index / (n - 1) for index in range(n)]
     id_values = [idss_ma * (1.0 - vgs / vp_v) ** 2 for vgs in vgs_values]
     return vgs_values, id_values
+
+
+def classify_region(vds_v: float, vgs_v: float, vp_v: float) -> str:
+    """Classify the operating region of an N-channel JFET."""
+    if vds_v < 0:
+        return "Invalid (VDS < 0)"
+    if vgs_v <= vp_v:
+        return "Cut-off"
+    if vds_v >= vgs_v - vp_v:
+        return "Saturation (Pinch-off)"
+    return "Ohmic"
+
+
+def solve_qpoint(inputs: JFETInputs) -> QPoint:
+    """Solve the self-bias quadratic and return the physical Q-point."""
+    a = inputs.rs_kohm / inputs.vp_v
+    coeff_a = inputs.idss_ma * a * a
+    coeff_b = 2.0 * inputs.idss_ma * a - 1.0
+    coeff_c = inputs.idss_ma
+    discriminant = coeff_b * coeff_b - 4.0 * coeff_a * coeff_c
+    if discriminant < 0:
+        raise ValueError("No real solution for the self-bias quadratic")
+
+    sqrt_discriminant = math.sqrt(discriminant)
+    roots = [
+        (-coeff_b - sqrt_discriminant) / (2.0 * coeff_a),
+        (-coeff_b + sqrt_discriminant) / (2.0 * coeff_a),
+    ]
+
+    valid_roots = []
+    for root in roots:
+        vgs = -root * inputs.rs_kohm
+        if root > 0 and inputs.vp_v <= vgs <= 0 and root <= inputs.idss_ma:
+            valid_roots.append(root)
+
+    if not valid_roots:
+        raise ValueError("No physical Q-point under the saturation model")
+
+    selected_root = min(valid_roots)
+    vgsq_v = -selected_root * inputs.rs_kohm
+    vdsq_v = inputs.vdd_v - selected_root * (inputs.rd_kohm + inputs.rs_kohm)
+    region = classify_region(vdsq_v, vgsq_v, inputs.vp_v)
+
+    return QPoint(
+        vgsq_v=vgsq_v,
+        idq_ma=selected_root,
+        vdsq_v=vdsq_v,
+        region=region,
+        roots_ma=roots,
+        selected_root_ma=selected_root,
+    )
