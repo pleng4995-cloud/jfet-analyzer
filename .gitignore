@@ -1,5 +1,5 @@
 __pycache__/
 *.pyc
 .superpowers/
-transfer_curve.png
-ohmic_check.png
+/transfer_curve.png
+/ohmic_check.png
