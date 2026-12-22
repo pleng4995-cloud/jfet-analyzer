@@ -1,9 +1,11 @@
 import math
 import unittest
 from dataclasses import replace
+from urllib.parse import parse_qs
 
 from fet_engine import (
     CircuitInput,
+    FIELD_ATTRS,
     STATUS_INVALID,
     analyze,
     bias_constants,
@@ -11,7 +13,9 @@ from fet_engine import (
     effective_rs_kohm,
     invalid_result,
     quadratic_coefficients,
+    sensitivity_study,
     solve_quadratic,
+    to_query,
     validate_inputs,
 )
 
@@ -523,6 +527,114 @@ class TestAnalyze(unittest.TestCase):
             ).equations
         )
         self.assertIn("Cutoff", eq_cut)
+
+
+class TestSensitivityAndQuery(unittest.TestCase):
+    def test_to_query_roundtrip_fields_per_combo(self):
+        q = parse_qs(to_query(ee02()))
+        self.assertEqual(q["device"], ["jfet"])
+        self.assertEqual(q["bias"], ["self"])
+        for key in ("vdd", "rd", "rs", "rg", "idss", "vp"):
+            self.assertIn(key, q)
+        self.assertNotIn("vg", q)
+        self.assertNotIn("vt", q)
+        jf = parse_qs(to_query(replace(ee02(), bias="fixed", vg_v=-2, rs_kohm=0)))
+        self.assertIn("vg", jf)
+        self.assertNotIn("rs", jf)
+        div = parse_qs(to_query(replace(ee02(), bias="divider", r1_kohm=400, r2_kohm=100)))
+        self.assertTrue({"r1", "r2", "rs"} <= set(div))
+        self.assertNotIn("rg", div)
+        fb = parse_qs(
+            to_query(
+                CircuitInput(
+                    device="emos",
+                    bias="feedback",
+                    vdd_v=12,
+                    rd_kohm=2,
+                    vt_v=2,
+                    k_ma_per_v2=1,
+                )
+            )
+        )
+        self.assertIn("rg", fb)
+        self.assertNotIn("rs", fb)
+        self.assertNotIn("idss", fb)
+        self.assertTrue({"vt", "k"} <= set(fb))
+        self.assertEqual(FIELD_ATTRS["k"], "k_ma_per_v2")
+
+    def test_sensitivity_ee02_rs_and_vdd(self):
+        base = analyze(ee02())
+        rows = sensitivity_study(base)
+        keys = [(r.param_key, r.label) for r in rows]
+        self.assertIn(("rs", "RS -20%"), keys)
+        self.assertIn(("rs", "RS +20%"), keys)
+        rs_plus = [r for r in rows if r.label == "RS +20%"][0]
+        self.assertAlmostEqual(rs_plus.new_value, 1.2)
+        expected = analyze(replace(ee02(), rs_kohm=1.2))
+        self.assertAlmostEqual(rs_plus.idq_ma, expected.idq_ma, places=6)
+        self.assertLess(rs_plus.delta_idq_ma, 0)
+        self.assertIn("rs=1.2", rs_plus.query)
+        vdd_rows = [r for r in rows if r.param_key == "vdd"]
+        self.assertEqual(len(vdd_rows), 2)
+        self.assertTrue(all(abs(r.delta_idq_ma) < 1e-9 for r in vdd_rows))
+
+    def test_sensitivity_ee07_vg_and_invalid_row(self):
+        base = analyze(
+            CircuitInput(
+                device="emos",
+                bias="fixed",
+                vdd_v=15,
+                rd_kohm=2,
+                rs_kohm=0,
+                vg_v=4,
+                vt_v=2,
+                k_ma_per_v2=1,
+            )
+        )
+        rows = sensitivity_study(base)
+        vg_rows = {r.label: r for r in rows if r.param_key == "vg"}
+        self.assertEqual(set(vg_rows), {"VG -1 V", "VG +1 V"})
+        self.assertAlmostEqual(vg_rows["VG -1 V"].idq_ma, 1.0, places=6)
+        self.assertEqual(vg_rows["VG +1 V"].status, "NO_PHYSICAL_ROOT")
+        self.assertIsNone(vg_rows["VG +1 V"].idq_ma)
+
+    def test_sensitivity_ee08_vt_and_k_directions(self):
+        base = analyze(
+            CircuitInput(
+                device="emos",
+                bias="divider",
+                vdd_v=15,
+                rd_kohm=2,
+                rs_kohm=0.5,
+                r1_kohm=200,
+                r2_kohm=100,
+                vt_v=2,
+                k_ma_per_v2=0.5,
+            )
+        )
+        rows = sensitivity_study(base)
+        by_label = {r.label: r for r in rows}
+        self.assertLess(by_label["VT +10%"].idq_ma, base.idq_ma)
+        self.assertGreater(by_label["K +10%"].idq_ma, base.idq_ma)
+        self.assertTrue({"R2 -10%", "R2 +10%", "RS -20%", "RS +20%"} <= set(by_label))
+
+    def test_sensitivity_empty_for_invalid_or_no_root(self):
+        self.assertEqual(
+            sensitivity_study(analyze(CircuitInput(device="emos", bias="self"))), []
+        )
+        no_root = analyze(
+            CircuitInput(
+                device="emos",
+                bias="fixed",
+                vdd_v=15,
+                rd_kohm=4,
+                rs_kohm=0,
+                vg_v=4,
+                vt_v=2,
+                k_ma_per_v2=1,
+            )
+        )
+        self.assertEqual(sensitivity_study(no_root), [])
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from urllib.parse import urlencode
 
 STATUS_MODEL_VALID = "MODEL_VALID"
 STATUS_WARNING_OHMIC = "WARNING_OHMIC"
@@ -332,6 +333,126 @@ def solve_quadratic(a: float, b: float, c: float) -> tuple[list[float], float, b
         if not close:
             deduped.append(root)
     return (deduped, discriminant, False)
+
+
+FIELD_ATTRS = {
+    "vdd": "vdd_v",
+    "rd": "rd_kohm",
+    "rs": "rs_kohm",
+    "rg": "rg_kohm",
+    "r1": "r1_kohm",
+    "r2": "r2_kohm",
+    "vg": "vg_v",
+    "idss": "idss_ma",
+    "vp": "vp_v",
+    "vt": "vt_v",
+    "k": "k_ma_per_v2",
+}
+
+
+def _query_keys_for(device: str, bias: str) -> list[str]:
+    keys = ["vdd", "rd"]
+    if device in ("jfet", "dmos"):
+        keys.extend(["idss", "vp"])
+    elif device == "emos":
+        keys.extend(["vt", "k"])
+    if bias == "fixed":
+        keys.extend(["vg", "rg"])
+    elif bias == "self":
+        keys.extend(["rs", "rg"])
+    elif bias == "divider":
+        keys.extend(["r1", "r2", "rs"])
+    elif bias == "feedback":
+        keys.append("rg")
+    return keys
+
+
+def to_query(inp: CircuitInput) -> str:
+    """Build the full query string (without '?') for a circuit input."""
+    params: list[tuple[str, str]] = [
+        ("device", inp.device),
+        ("bias", inp.bias),
+    ]
+    for key in _query_keys_for(inp.device, inp.bias):
+        attr = FIELD_ATTRS[key]
+        value = format(float(getattr(inp, attr)), "g")
+        params.append((key, value))
+    return urlencode(params)
+
+
+def sensitivity_study(base: AnalyzeResult) -> list[SensitivityRow]:
+    """Perturb a valid/cutoff result and return sensitivity rows."""
+    if base.inputs is None or base.idq_ma is None:
+        return []
+    if base.status not in (STATUS_MODEL_VALID, STATUS_WARNING_OHMIC, STATUS_CUTOFF):
+        return []
+
+    inp = base.inputs
+    rows: list[SensitivityRow] = []
+
+    def add_row(
+        label: str,
+        param_key: str,
+        old_value: float,
+        new_value: float,
+        unit: str,
+    ) -> None:
+        attr = FIELD_ATTRS[param_key]
+        new_input = replace(inp, **{attr: new_value})
+        res = analyze(new_input)
+        delta_idq = (
+            res.idq_ma - base.idq_ma
+            if res.idq_ma is not None and base.idq_ma is not None
+            else None
+        )
+        delta_vdsq = (
+            res.vdsq_v - base.vdsq_v
+            if res.vdsq_v is not None and base.vdsq_v is not None
+            else None
+        )
+        rows.append(
+            SensitivityRow(
+                label=label,
+                param_key=param_key,
+                old_value=float(old_value),
+                new_value=float(new_value),
+                unit=unit,
+                status=res.status,
+                idq_ma=res.idq_ma,
+                vgsq_v=res.vgsq_v,
+                vdsq_v=res.vdsq_v,
+                delta_idq_ma=delta_idq,
+                delta_vdsq_v=delta_vdsq,
+                query=to_query(new_input),
+            )
+        )
+
+    add_row("VDD -10%", "vdd", inp.vdd_v, inp.vdd_v * 0.9, "V")
+    add_row("VDD +10%", "vdd", inp.vdd_v, inp.vdd_v * 1.1, "V")
+
+    if inp.bias in ("self", "divider") and inp.rs_kohm > 0.0:
+        add_row("RS -20%", "rs", inp.rs_kohm, inp.rs_kohm * 0.8, "kΩ")
+        add_row("RS +20%", "rs", inp.rs_kohm, inp.rs_kohm * 1.2, "kΩ")
+
+    if inp.bias == "fixed":
+        add_row("VG -1 V", "vg", inp.vg_v, inp.vg_v - 1.0, "V")
+        add_row("VG +1 V", "vg", inp.vg_v, inp.vg_v + 1.0, "V")
+
+    if inp.bias == "divider":
+        add_row("R2 -10%", "r2", inp.r2_kohm, inp.r2_kohm * 0.9, "kΩ")
+        add_row("R2 +10%", "r2", inp.r2_kohm, inp.r2_kohm * 1.1, "kΩ")
+
+    if inp.bias == "feedback":
+        add_row("RD -20%", "rd", inp.rd_kohm, inp.rd_kohm * 0.8, "kΩ")
+        add_row("RD +20%", "rd", inp.rd_kohm, inp.rd_kohm * 1.2, "kΩ")
+
+    if inp.device == "emos":
+        add_row("VT -10%", "vt", inp.vt_v, inp.vt_v * 0.9, "V")
+        add_row("VT +10%", "vt", inp.vt_v, inp.vt_v * 1.1, "V")
+        add_row("K -10%", "k", inp.k_ma_per_v2, inp.k_ma_per_v2 * 0.9, "mA/V²")
+        add_row("K +10%", "k", inp.k_ma_per_v2, inp.k_ma_per_v2 * 1.1, "mA/V²")
+
+    return rows
 
 
 def invalid_result(device: str, bias: str, errors: list[str]) -> AnalyzeResult:
