@@ -295,6 +295,97 @@ def _tabs_context(device: str, bias: str) -> tuple[list[dict], list[dict]]:
     return device_tabs, bias_tabs
 
 
+def _param_summary(inp: eng.CircuitInput) -> str:
+    parts = [
+        f"VDD={eng.fmt_num(inp.vdd_v)} V",
+        f"RD={eng.fmt_num(inp.rd_kohm)} kΩ",
+    ]
+    if inp.bias == "fixed":
+        parts.append(f"VG={eng.fmt_num(inp.vg_v)} V")
+    elif inp.bias == "self":
+        parts.append(f"RS={eng.fmt_num(inp.rs_kohm)} kΩ")
+    elif inp.bias == "divider":
+        parts.extend(
+            [
+                f"R1={eng.fmt_num(inp.r1_kohm)} kΩ",
+                f"R2={eng.fmt_num(inp.r2_kohm)} kΩ",
+                f"RS={eng.fmt_num(inp.rs_kohm)} kΩ",
+            ]
+        )
+    elif inp.bias == "feedback":
+        parts.append("VG=VD")
+    if inp.device in ("jfet", "dmos"):
+        parts.append(f"IDSS={eng.fmt_num(inp.idss_ma)} mA")
+        parts.append(f"VP={eng.fmt_num(inp.vp_v)} V")
+    else:
+        parts.append(f"VT={eng.fmt_num(inp.vt_v)} V")
+        parts.append(f"K={eng.fmt_num(inp.k_ma_per_v2)} mA/V²")
+    return ", ".join(parts)
+
+
+def build_validation_context() -> dict:
+    """Build live validation evidence for the /validation page."""
+    checks = fp.check_coverage()
+    coverage_by_code = {check.preset.code: check for check in checks}
+    consistency = fp.check_consistency()
+    limits = fp.check_model_limits()
+    worked_examples = [
+        {
+            "preset": coverage_by_code[code].preset,
+            "result": coverage_by_code[code].result,
+            "passed": coverage_by_code[code].passed,
+            "mismatches": coverage_by_code[code].mismatches,
+        }
+        for code in ("EE02", "EE06", "EE08")
+    ]
+
+    graph_cards: list[dict] = []
+    for code in ("EE02", "EE06", "EE09"):
+        check = coverage_by_code[code]
+        transfer_uri, loadline_uri = fet_plots.render_charts(check.result)
+        graph_cards.append(
+            {
+                "code": code,
+                "preset": check.preset,
+                "result": check.result,
+                "transfer_uri": transfer_uri,
+                "loadline_uri": loadline_uri,
+            }
+        )
+
+    sensitivity_sets: list[dict] = []
+    for code, param_key in fp.SENSITIVITY_EVIDENCE:
+        check = coverage_by_code[code]
+        rows = [
+            row
+            for row in eng.sensitivity_study(check.result)
+            if row.param_key == param_key
+        ]
+        sensitivity_sets.append(
+            {
+                "code": code,
+                "param_key": param_key,
+                "preset": check.preset,
+                "result": check.result,
+                "rows": rows,
+            }
+        )
+
+    return {
+        "coverage": coverage_by_code,
+        "coverage_rows": checks,
+        "consistency": consistency,
+        "limits": limits,
+        "worked_examples": worked_examples,
+        "graph_cards": graph_cards,
+        "sensitivity_sets": sensitivity_sets,
+        "coverage_passed": sum(1 for check in checks if check.passed),
+        "consistency_passed": sum(1 for row in consistency if row.passed),
+        "limits_passed": sum(1 for item in limits if item.passed),
+        "param_summary": _param_summary,
+    }
+
+
 def create_app() -> Flask:
     app = Flask(__name__)
 
@@ -320,6 +411,18 @@ def create_app() -> Flask:
             transfer_uri=transfer_uri,
             loadline_uri=loadline_uri,
             sensitivity=sensitivity,
+            fmt_num=eng.fmt_num,
+            device_labels=eng.DEVICE_LABELS,
+            bias_labels=eng.BIAS_LABELS,
+            to_query=eng.to_query,
+        )
+
+    @app.get("/validation")
+    def validation():
+        context = build_validation_context()
+        return render_template(
+            "validation.html",
+            **context,
             fmt_num=eng.fmt_num,
             device_labels=eng.DEVICE_LABELS,
             bias_labels=eng.BIAS_LABELS,

@@ -187,6 +187,60 @@ class TestWebIndex(unittest.TestCase):
         resp = self.client.get("/static/style.css")
         self.assertEqual(resp.status_code, 200)
         self.assertIn("text/css", resp.headers["Content-Type"].lower())
+        resp.close()
+
+
+class TestWebValidation(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.client = app.test_client()
+
+    def test_validation_page_content(self):
+        resp = self.client.get("/validation")
+        html = resp.get_data(as_text=True)
+        resp.close()
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("charset=utf-8", resp.headers["Content-Type"].lower())
+        for code in fp.PRESET_CODES:
+            self.assertIn(code, html)
+        self.assertIn("9/9", html)
+        self.assertIn("PASS", html)
+        self.assertIn("Equation Consistency", html)
+        self.assertIn("Sensitivity", html)
+        self.assertIn("Graphical", html)
+        self.assertIn("Model Limits", html)
+        for code in ("LIM-1", "LIM-2", "LIM-3", "LIM-4", "LIM-5"):
+            self.assertIn(code, html)
+        for status in (
+            "MODEL_VALID",
+            "WARNING_OHMIC",
+            "CUTOFF",
+            "INVALID",
+            "NO_PHYSICAL_ROOT",
+        ):
+            self.assertIn(status, html)
+        self.assertGreaterEqual(html.count("data:image/png;base64,"), 6)
+        self.assertIn("RS -20%", html)
+        self.assertIn("VG -1 V", html)
+        self.assertIn("VT +10%", html)
+        self.assertIn("preset=EE02", html)
+
+    def test_build_validation_context_counts(self):
+        from app import build_validation_context
+
+        ctx = build_validation_context()
+        self.assertEqual(ctx["coverage_passed"], 9)
+        self.assertEqual(ctx["consistency_passed"], 9)
+        self.assertEqual(ctx["limits_passed"], 5)
+        self.assertEqual(len(ctx["graph_cards"]), 3)
+        self.assertEqual(len(ctx["sensitivity_sets"]), 3)
+        self.assertEqual(
+            [c["preset"].code for c in ctx["worked_examples"]],
+            ["EE02", "EE06", "EE08"],
+        )
+        for card in ctx["graph_cards"]:
+            self.assertTrue(card["transfer_uri"].startswith("data:image/png;base64,"))
+            self.assertTrue(card["loadline_uri"].startswith("data:image/png;base64,"))
 
 
 if __name__ == "__main__":

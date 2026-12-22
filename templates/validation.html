@@ -1,0 +1,294 @@
+{% extends "base.html" %}
+{% block title %}Validation — Lab 06 FET Bias &amp; Q-Point Analysis{% endblock %}
+{% block nav_validation %}active{% endblock %}
+{% block content %}
+
+<section class="card">
+  <h2>Live Validation Summary</h2>
+  <p class="muted">
+    ทุกตัวเลขในหน้านี้คำนวณสดจาก engine ทุกครั้งที่โหลด (ไม่มี cache / ไม่มีผลค้างจาก request ก่อน)
+  </p>
+  <div class="summary-bar">
+    <div class="summary-tile">
+      <span class="metric">{{ coverage_passed }}/9</span>
+      <span class="metric-label">Coverage EE01–EE09</span>
+    </div>
+    <div class="summary-tile">
+      <span class="metric">{{ consistency_passed }}/9</span>
+      <span class="metric-label">Equation Consistency</span>
+    </div>
+    <div class="summary-tile">
+      <span class="metric">{{ limits_passed }}/5</span>
+      <span class="metric-label">Model Limits (LIM-1…LIM-5)</span>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Coverage — EE01–EE09</h2>
+  <div class="table-wrap">
+    <table class="data-table validation-table coverage-table">
+      <thead>
+        <tr>
+          <th>Code</th>
+          <th>Device</th>
+          <th>Bias</th>
+          <th>Inputs</th>
+          <th>IDQ (mA)</th>
+          <th>VGSQ (V)</th>
+          <th>VDSQ (V)</th>
+          <th>VG (V)</th>
+          <th>VS (V)</th>
+          <th>VD (V)</th>
+          <th>Status</th>
+          <th>Region</th>
+          <th>Reference (IDQ / VGSQ / VDSQ)</th>
+          <th>Result</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in coverage_rows %}
+        {% set r = c.result %}
+        {% set ref = c.preset.reference %}
+        <tr>
+          <td><strong>{{ c.preset.code }}</strong></td>
+          <td>{{ device_labels.get(c.preset.device, c.preset.device) }}</td>
+          <td>{{ bias_labels.get(c.preset.bias, c.preset.bias) }}</td>
+          <td>{{ param_summary(c.preset.inputs) }}</td>
+          <td>{{ fmt_num(r.idq_ma) }}</td>
+          <td>{{ fmt_num(r.vgsq_v) }}</td>
+          <td>{{ fmt_num(r.vdsq_v) }}</td>
+          <td>{{ fmt_num(r.vg_v) }}</td>
+          <td>{{ fmt_num(r.vs_v) }}</td>
+          <td>{{ fmt_num(r.vd_v) }}</td>
+          <td><span class="status-pill status-{{ r.status|lower }}">{{ r.status }}</span></td>
+          <td>{{ r.region }}</td>
+          <td>{{ fmt_num(ref.idq_ma) }} / {{ fmt_num(ref.vgsq_v) }} / {{ fmt_num(ref.vdsq_v) }}</td>
+          <td>
+            {% if c.passed %}<span class="pass">PASS</span>{% else %}<span class="fail">FAIL</span>{% endif %}
+            {% if c.mismatches %}
+            <ul>
+              {% for m in c.mismatches %}<li>{{ m }}</li>{% endfor %}
+            </ul>
+            {% endif %}
+          </td>
+          <td><a class="btn-link" href="/?preset={{ c.preset.code }}">เปิดใน Analyzer</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Equation Consistency — Residuals</h2>
+  <p class="muted">
+    ตรวจทุกเคสว่า ID จาก device law = IDQ, bias line ตรงกับ VGSQ, และ VDSQ = VDD − IDQ·(RD + RS_eff)
+    (เกณฑ์ |residual| &lt; 1e-6)
+  </p>
+  <div class="table-wrap">
+    <table class="data-table validation-table consistency-table">
+      <thead>
+        <tr>
+          <th>Code</th>
+          <th>Device</th>
+          <th>Bias</th>
+          <th>Device law ID (mA)</th>
+          <th>Residual ID (mA)</th>
+          <th>Residual bias (V)</th>
+          <th>Residual VDS (V)</th>
+          <th>Result</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in consistency %}
+        <tr>
+          <td><strong>{{ row.code }}</strong></td>
+          <td>{{ device_labels.get(row.device, row.device) }}</td>
+          <td>{{ bias_labels.get(row.bias, row.bias) }}</td>
+          <td>{{ fmt_num(row.device_law_id_ma, 6) }}</td>
+          <td>{{ fmt_num(row.residual_ma, 12) }}</td>
+          <td>{{ fmt_num(row.bias_residual_v, 12) }}</td>
+          <td>{{ fmt_num(row.vds_residual_v, 12) }}</td>
+          <td>{% if row.passed %}<span class="pass">PASS</span>{% else %}<span class="fail">FAIL</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Worked Examples (3 Families)</h3>
+  {% for c in worked_examples %}
+  <div class="worked-example">
+    <h3>{{ c.preset.code }} — {{ c.preset.title }}</h3>
+    <p class="muted">
+      {{ param_summary(c.preset.inputs) }} ·
+      IDQ={{ fmt_num(c.result.idq_ma) }} mA,
+      VGSQ={{ fmt_num(c.result.vgsq_v) }} V,
+      VDSQ={{ fmt_num(c.result.vdsq_v) }} V,
+      <span class="status-pill status-{{ c.result.status|lower }}">{{ c.result.status }}</span>
+      <a class="btn-link" href="/?preset={{ c.preset.code }}">เปิดใน Analyzer</a>
+    </p>
+    <div class="equations">
+      {% for step in c.result.equations %}
+      <div class="equation-step">
+        <h3>{{ step.title }}</h3>
+        <pre>{% for line in step.lines %}{{ line }}
+{% endfor %}</pre>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+</section>
+
+<section class="card">
+  <h2>Graphical Q-point Evidence</h2>
+  <p class="muted">
+    กราฟทั้ง 6 ใบสร้างสดจากผล analyze จริง (Transfer Characteristic × Bias Line และ DC Drain Load Line)
+  </p>
+  <div class="validation-cards">
+    {% for card in graph_cards %}
+    <div class="worked-example graph-card">
+      <h3>{{ card.code }} — {{ card.preset.title }}</h3>
+      <p class="muted">
+        Q: IDQ={{ fmt_num(card.result.idq_ma) }} mA, VGSQ={{ fmt_num(card.result.vgsq_v) }} V,
+        VDSQ={{ fmt_num(card.result.vdsq_v) }} V
+        <span class="status-pill status-{{ card.result.status|lower }}">{{ card.result.status }}</span>
+        <a class="btn-link" href="/?preset={{ card.code }}">เปิดใน Analyzer</a>
+      </p>
+      <div class="validation-graphs">
+        <figure class="graph">
+          <img src="{{ card.transfer_uri }}" alt="Transfer Characteristic and Bias Line {{ card.code }}">
+          <figcaption>Transfer Characteristic × Bias Line — {{ card.code }}</figcaption>
+        </figure>
+        <figure class="graph">
+          <img src="{{ card.loadline_uri }}" alt="DC Drain Load Line {{ card.code }}">
+          <figcaption>DC Drain Load Line — {{ card.code }}</figcaption>
+        </figure>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card">
+  <h2>Sensitivity Study — Live Perturbations</h2>
+  {% for s in sensitivity_sets %}
+  <div class="worked-example sensitivity-set">
+    <h3>{{ s.code }} — {{ s.preset.title }} ({{ s.param_key|upper }})</h3>
+    <p class="muted">
+      Base Q: IDQ={{ fmt_num(s.result.idq_ma) }} mA, VGSQ={{ fmt_num(s.result.vgsq_v) }} V,
+      VDSQ={{ fmt_num(s.result.vdsq_v) }} V
+      <a class="btn-link" href="/?preset={{ s.code }}">เปิดใน Analyzer</a>
+    </p>
+    <div class="table-wrap">
+      <table class="data-table sensitivity-table">
+        <thead>
+          <tr>
+            <th>การเปลี่ยนแปลง</th>
+            <th>ค่าใหม่</th>
+            <th>Status</th>
+            <th>IDQ (mA)</th>
+            <th>VGSQ (V)</th>
+            <th>VDSQ (V)</th>
+            <th>ΔIDQ (mA)</th>
+            <th>ทิศทาง</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in s.rows %}
+          <tr>
+            <td>{{ row.label }}</td>
+            <td>{{ fmt_num(row.new_value) }} {{ row.unit }}</td>
+            <td><span class="status-pill status-{{ row.status|lower }}">{{ row.status }}</span></td>
+            <td>{{ fmt_num(row.idq_ma) }}</td>
+            <td>{{ fmt_num(row.vgsq_v) }}</td>
+            <td>{{ fmt_num(row.vdsq_v) }}</td>
+            <td>{{ fmt_num(row.delta_idq_ma) }}</td>
+            <td>
+              {% if row.delta_idq_ma is none %}—
+              {% elif row.delta_idq_ma > 1e-9 %}IDQ เพิ่มขึ้น
+              {% elif row.delta_idq_ma < -1e-9 %}IDQ ลดลง
+              {% else %}IDQ ไม่เปลี่ยน{% endif %}
+            </td>
+            <td><a class="btn-link" href="/?{{ row.query }}">ใช้ค่านี้</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endfor %}
+</section>
+
+<section class="card">
+  <h2>Model Limits — LIM-1…LIM-5</h2>
+  <p class="muted">
+    ตรวจว่า status/region เปลี่ยนตามขอบเขตโมเดลจริง และไม่รายงาน MODEL_VALID เมื่อเงื่อนไขไม่ผ่าน
+  </p>
+  <div class="table-wrap">
+    <table class="data-table validation-table limits-table">
+      <thead>
+        <tr>
+          <th>Limit</th>
+          <th>กรณีทดสอบ</th>
+          <th>Inputs</th>
+          <th>Expected</th>
+          <th>Observed</th>
+          <th>Status / Region</th>
+          <th>ข้อความ</th>
+          <th>เหตุผลเชิงวิศวกรรม</th>
+          <th>Result</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in limits %}
+        {% set d = item.demo %}
+        {% set r = item.result %}
+        <tr>
+          <td><strong>{{ d.code }}</strong></td>
+          <td>{{ d.title }}</td>
+          <td>{{ param_summary(d.inputs) }}</td>
+          <td>{{ d.expected_status }} / {{ d.expected_region }}</td>
+          <td>{{ r.status }} / {{ r.region }}</td>
+          <td>
+            <span class="status-pill status-{{ r.status|lower }}">{{ r.status }}</span>
+            {{ r.region }}
+          </td>
+          <td>
+            {{ r.message }}
+            {% if r.errors %}
+            <ul>{% for e in r.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+            {% endif %}
+            {% if r.warnings %}
+            <ul>{% for w in r.warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+            {% endif %}
+          </td>
+          <td>{{ d.explanation }}</td>
+          <td>{% if item.passed %}<span class="pass">PASS</span>{% else %}<span class="fail">FAIL</span>{% endif %}</td>
+          <td><a class="btn-link" href="/?{{ to_query(d.inputs) }}">เปิดใน Analyzer</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted">
+    หมายเหตุ: JFET/d-MOSFET divider bias จะไม่เกิด CUTOFF ภายใต้ VDD, R1, R2 &gt; 0
+    เพราะ VG = VDD·R2/(R1+R2) &gt; 0 &gt; VP เสมอ; e-MOSFET divider cutoff เป็นไปได้ (ดู LIM-1 และ EE08 cutoff)
+  </p>
+</section>
+
+<section class="card">
+  <h2>Reproduce</h2>
+  <pre class="reproduce">python -m pip install -r requirements.txt
+python app.py
+# Analyzer: http://127.0.0.1:5000/
+# Validation: http://127.0.0.1:5000/validation
+python -m unittest discover -s tests -v</pre>
+</section>
+
+{% endblock %}
