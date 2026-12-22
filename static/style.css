@@ -665,6 +665,165 @@ main {
   gap: 12px;
 }
 
+.schematic-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid #e3e8ef;
+  border-radius: 10px;
+  background: #fbfcfe;
+  padding: 8px;
+}
+
+.schematic-svg {
+  display: block;
+  width: 100%;
+  min-width: 560px;
+  max-width: 760px;
+  height: auto;
+  margin: 0 auto;
+}
+
+.schematic-svg text {
+  fill: #1c2430;
+  font-family: "Segoe UI", Tahoma, "Noto Sans Thai", sans-serif;
+  font-size: 13px;
+}
+
+.schematic-svg .schematic-label {
+  fill: #7c2d12;
+  font-weight: 600;
+}
+
+.schematic-svg .schematic-device-name {
+  fill: #102a43;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.schematic-svg .schematic-small {
+  fill: #475569;
+  font-size: 11px;
+}
+
+.schematic-svg .wire {
+  fill: none;
+  stroke: #334155;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.schematic-svg .resistor {
+  fill: #fff7ed;
+  stroke: #b45309;
+  stroke-width: 2.2;
+}
+
+.schematic-svg .channel {
+  fill: none;
+  stroke: #1f5fa8;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+}
+
+.schematic-svg .channel-emos {
+  stroke-dasharray: 14 9;
+}
+
+.schematic-svg .gate-bar {
+  fill: none;
+  stroke: #1f5fa8;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+}
+
+.schematic-svg .gate-electrode {
+  fill: none;
+  stroke: #1f5fa8;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.schematic-svg .oxide {
+  fill: none;
+  stroke: #94a3b8;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.schematic-svg .arrow {
+  fill: #1f5fa8;
+}
+
+.schematic-svg .supply-node,
+.schematic-svg .junction {
+  fill: #ffffff;
+  stroke: #334155;
+  stroke-width: 2;
+}
+
+.schematic-svg .node-marker {
+  fill: #ff7f0e;
+  stroke: #1c2430;
+  stroke-width: 1.4;
+}
+
+.schematic-svg .node-marker.idle {
+  fill: #cbd5e1;
+  stroke: #64748b;
+}
+
+.schematic-svg .ground line {
+  stroke: #334155;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+
+.schematic-caption {
+  margin: 10px 0 8px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 0.84rem;
+}
+
+.schematic-summary {
+  margin: 0;
+  padding-left: 20px;
+  color: #334155;
+  font-size: 0.84rem;
+}
+
+.schematic-summary li {
+  margin: 2px 0;
+}
+
+.schematic-summary code {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  background: #f1f5f9;
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+
+.reproduce {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid #e3e8ef;
+  background: #fbfcfe;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.environment-line {
+  margin: 0 0 8px;
+}
+
 @media (max-width: 900px) {
   .layout-grid {
     grid-template-columns: 1fr;

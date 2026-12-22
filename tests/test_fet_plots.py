@@ -68,6 +68,91 @@ class TestPlots(unittest.TestCase):
             fet_plots.render_charts(res)
         self.assertEqual(list(plt.get_fignums()), before)
 
+    def _inspect(self, draw_fn, res):
+        fig, ax = plt.subplots()
+        try:
+            draw_fn(ax, res)
+            texts = [t.get_text() for t in ax.texts]
+            scatter_labels = [c.get_label() for c in ax.collections]
+            scatters = [
+                (c.get_label(), c.get_offsets().tolist()) for c in ax.collections
+            ]
+            legend = ax.get_legend()
+            legend_labels = (
+                [t.get_text() for t in legend.get_texts()] if legend else []
+            )
+            xlim = ax.get_xlim()
+            return texts, scatter_labels, scatters, legend_labels, xlim
+        finally:
+            plt.close(fig)
+
+    def test_jfet_curve_and_axis_stop_at_vgs_zero(self):
+        res = analyze(fp.PRESETS["EE02"].inputs)
+        fig, ax = plt.subplots()
+        try:
+            fet_plots._draw_transfer(ax, res)
+            curve = next(
+                line
+                for line in ax.lines
+                if line.get_label().startswith("Device:")
+            )
+            self.assertLessEqual(max(curve.get_xdata()), 0.0 + 1e-12)
+            self.assertLessEqual(ax.get_xlim()[1], 0.0 + 1e-12)
+            self.assertAlmostEqual(ax.get_xlim()[1], 0.0)
+        finally:
+            plt.close(fig)
+
+    def test_nonvalid_chart_semantics(self):
+        cutoff = analyze(replace(fp.PRESETS["EE07"].inputs, vg_v=1.0))
+        texts, scatter_labels, scatters, _, _ = self._inspect(
+            fet_plots._draw_transfer, cutoff
+        )
+        self.assertIn("Q (1.0000, 0.0000)", texts)
+        self.assertIn("Q-point", scatter_labels)
+        q_offsets = next(
+            offsets for label, offsets in scatters if label == "Q-point"
+        )
+        self.assertAlmostEqual(q_offsets[0][0], 1.0, places=6)
+        self.assertAlmostEqual(q_offsets[0][1], 0.0, places=6)
+
+        texts, scatter_labels, scatters, _, _ = self._inspect(
+            fet_plots._draw_loadline, cutoff
+        )
+        self.assertIn("Q (15.0000, 0.0000)", texts)
+        self.assertIn("Q-point", scatter_labels)
+        q_offsets = next(
+            offsets for label, offsets in scatters if label == "Q-point"
+        )
+        self.assertAlmostEqual(q_offsets[0][0], 15.0, places=6)
+        self.assertAlmostEqual(q_offsets[0][1], 0.0, places=6)
+
+        ohmic = analyze(replace(fp.PRESETS["EE02"].inputs, vdd_v=6.0))
+        for draw_fn in (fet_plots._draw_transfer, fet_plots._draw_loadline):
+            with self.subTest(draw=draw_fn.__name__):
+                texts, scatter_labels, _, _, _ = self._inspect(draw_fn, ohmic)
+                self.assertIn(
+                    "WARNING: Ohmic region - saturation model not valid", texts
+                )
+                self.assertIn("Q-point", scatter_labels)
+
+        no_root = analyze(replace(fp.PRESETS["EE07"].inputs, rd_kohm=4.0))
+        texts, scatter_labels, scatters, legend_labels, _ = self._inspect(
+            fet_plots._draw_transfer, no_root
+        )
+        self.assertIn("No physical Q-point", texts)
+        self.assertTrue(any(t.startswith("rejected ID=") for t in texts))
+        self.assertIn("Rejected root", scatter_labels)
+        self.assertNotIn("Q-point", scatter_labels)
+        self.assertNotIn("Q-point", legend_labels)
+        self.assertTrue(scatters)
+
+        texts, scatter_labels, _, legend_labels, _ = self._inspect(
+            fet_plots._draw_loadline, no_root
+        )
+        self.assertIn("No physical Q-point", texts)
+        self.assertNotIn("Q-point", scatter_labels)
+        self.assertNotIn("Q-point", legend_labels)
+
 
 if __name__ == "__main__":
     unittest.main()

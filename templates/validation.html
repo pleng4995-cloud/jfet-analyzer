@@ -161,11 +161,11 @@
       <div class="validation-graphs">
         <figure class="graph">
           <img src="{{ card.transfer_uri }}" alt="Transfer Characteristic and Bias Line {{ card.code }}">
-          <figcaption>Transfer Characteristic × Bias Line — {{ card.code }}</figcaption>
+          <figcaption>Transfer Characteristic × Bias Line — {{ card.code }}; Q อยู่บนจุดตัดของ device curve กับ bias line</figcaption>
         </figure>
         <figure class="graph">
           <img src="{{ card.loadline_uri }}" alt="DC Drain Load Line {{ card.code }}">
-          <figcaption>DC Drain Load Line — {{ card.code }}</figcaption>
+          <figcaption>DC Drain Load Line — {{ card.code }}; Q อยู่บน load line (VDS–ID); กราฟนี้ตรวจความสัมพันธ์ VDS–ID ไม่ใช่การนำ Shockley ไปตัดกับ load line บนแกนเดียวกัน</figcaption>
         </figure>
       </div>
     </div>
@@ -194,6 +194,7 @@
             <th>VGSQ (V)</th>
             <th>VDSQ (V)</th>
             <th>ΔIDQ (mA)</th>
+            <th>ΔVDSQ (V)</th>
             <th>ทิศทาง</th>
             <th></th>
           </tr>
@@ -208,6 +209,7 @@
             <td>{{ fmt_num(row.vgsq_v) }}</td>
             <td>{{ fmt_num(row.vdsq_v) }}</td>
             <td>{{ fmt_num(row.delta_idq_ma) }}</td>
+            <td>{{ fmt_num(row.delta_vdsq_v) }}</td>
             <td>
               {% if row.delta_idq_ma is none %}—
               {% elif row.delta_idq_ma > 1e-9 %}IDQ เพิ่มขึ้น
@@ -284,11 +286,15 @@
 
 <section class="card">
   <h2>Reproduce</h2>
+  <p class="muted environment-line">
+    Environment: {{ environment.python }} · Flask {{ environment.flask }} · Jinja2 {{ environment.jinja2 }} · matplotlib {{ environment.matplotlib }} ({{ environment.backend }} backend) · {{ environment.platform }}
+  </p>
   <pre class="reproduce">python -m pip install -r requirements.txt
 python app.py
 # Analyzer: http://127.0.0.1:5000/
 # Validation: http://127.0.0.1:5000/validation
-python -m unittest discover -s tests -v</pre>
+python -m unittest discover -s tests -v
+python scripts/export_lab06_graphs.py</pre>
 </section>
 
 {% endblock %}

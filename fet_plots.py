@@ -65,7 +65,7 @@ def _draw_transfer(ax, result: AnalyzeResult) -> None:
 
     if inp.device == "jfet":
         x_min = min(inp.vp_v, a, vgsq if vgsq is not None else inp.vp_v) - 0.2
-        x_max = 0.25
+        x_max = 0.0
         if result.status == STATUS_NO_PHYSICAL_ROOT and result.roots:
             x_min = min(x_min, min(r.vgs_v for r in result.roots) - 0.5)
             x_max = max(x_max, max(r.vgs_v for r in result.roots) + 0.5)

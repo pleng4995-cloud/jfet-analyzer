@@ -64,17 +64,21 @@
   </div>
 </div>
 
+{% include "_schematic.html" %}
+
 <section class="card graphs-card">
   <h2>กราฟจากผลคำนวณจริง</h2>
   {% if transfer_uri and loadline_uri %}
   <div class="graphs-grid">
     <figure class="graph">
       <img src="{{ transfer_uri }}" alt="Transfer Characteristic and Bias Line">
-      <figcaption>Transfer Characteristic × Bias Line (VGS–ID) และจุด Q</figcaption>
+      <figcaption>Transfer Characteristic × Bias Line (VGS–ID) — Q อยู่บนจุดตัดของ device curve กับ bias line</figcaption>
     </figure>
     <figure class="graph">
       <img src="{{ loadline_uri }}" alt="DC Drain Load Line">
-      <figcaption>DC Drain Load Line (VDS–ID) และจุด Q</figcaption>
+      <figcaption>
+        DC Drain Load Line (VDS–ID) และจุด Q — กราฟนี้ตรวจความสัมพันธ์ VDS–ID ไม่ใช่การนำ Shockley ไปตัดกับ load line บนแกนเดียวกัน
+      </figcaption>
     </figure>
   </div>
   {% else %}
@@ -96,6 +100,7 @@
           <th>VGSQ (V)</th>
           <th>VDSQ (V)</th>
           <th>ΔIDQ (mA)</th>
+          <th>ΔVDSQ (V)</th>
           <th>ทิศทาง</th>
           <th></th>
         </tr>
@@ -110,6 +115,7 @@
           <td>{{ fmt_num(row.vgsq_v) }}</td>
           <td>{{ fmt_num(row.vdsq_v) }}</td>
           <td>{{ fmt_num(row.delta_idq_ma) }}</td>
+          <td>{{ fmt_num(row.delta_vdsq_v) }}</td>
           <td>
             {% if row.delta_idq_ma is none %}—
             {% elif row.delta_idq_ma > 1e-9 %}IDQ เพิ่มขึ้น

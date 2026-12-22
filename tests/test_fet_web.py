@@ -183,6 +183,42 @@ class TestWebIndex(unittest.TestCase):
         self.assertIn('name="rg"', h1)
         self.assertNotIn('name="rs"', h1)
 
+    def test_schematic_follows_combo(self):
+        cases = {
+            "EE01": ("jfet", "JFET", {"vdd", "rd", "vg", "rg"}, {"rs", "r1", "r2"}),
+            "EE02": ("jfet", "JFET", {"vdd", "rd", "rs", "rg"}, {"r1", "r2", "vg"}),
+            "EE03": ("jfet", "JFET", {"vdd", "rd", "rs", "r1", "r2"}, {"rg", "vg"}),
+            "EE06": ("mosfet", "d-MOSFET", {"vdd", "rd", "rs", "r1", "r2"}, {"rg", "vg"}),
+            "EE07": ("mosfet", "e-MOSFET", {"vdd", "rd", "vg", "rg"}, {"rs", "r1", "r2"}),
+            "EE09": ("mosfet", "e-MOSFET", {"vdd", "rd", "rg"}, {"rs", "r1", "r2", "vg"}),
+        }
+        for code, (symbol, label, present, absent) in cases.items():
+            with self.subTest(code=code):
+                _, html = self.get("/?preset=" + code)
+                self.assertIn(f'data-device-symbol="{symbol}"', html)
+                self.assertIn(label, html)
+                self.assertIn("IG ≈ 0", html)
+                for component in present:
+                    self.assertIn(f'data-component="{component}"', html)
+                for component in absent:
+                    self.assertNotIn(f'data-component="{component}"', html)
+        _, html_feedback = self.get("/?preset=EE09")
+        self.assertIn('data-connection="drain-to-gate"', html_feedback)
+
+    def test_loadline_caption_and_sensitivity_delta_vdsq(self):
+        _, html = self.get("/?preset=EE02")
+        self.assertIn("ΔVDSQ (V)", html)
+        self.assertIn(
+            "กราฟนี้ตรวจความสัมพันธ์ VDS–ID ไม่ใช่การนำ Shockley ไปตัดกับ load line บนแกนเดียวกัน",
+            html,
+        )
+        state = resolve_request({"preset": "EE02"})
+        row = next(
+            r for r in eng.sensitivity_study(state.result) if r.label == "RS -20%"
+        )
+        self.assertIsNotNone(row.delta_vdsq_v)
+        self.assertIn(eng.fmt_num(row.delta_vdsq_v), html)
+
     def test_css_served(self):
         resp = self.client.get("/static/style.css")
         self.assertEqual(resp.status_code, 200)
@@ -224,6 +260,13 @@ class TestWebValidation(unittest.TestCase):
         self.assertIn("VG -1 V", html)
         self.assertIn("VT +10%", html)
         self.assertIn("preset=EE02", html)
+        self.assertIn("ΔVDSQ (V)", html)
+        self.assertIn("Q อยู่บนจุดตัด", html)
+        self.assertIn("Q อยู่บน load line", html)
+        self.assertIn("Python", html)
+        self.assertIn("Flask", html)
+        self.assertIn("matplotlib", html)
+        self.assertIn("Agg", html)
 
     def test_build_validation_context_counts(self):
         from app import build_validation_context

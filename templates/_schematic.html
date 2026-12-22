@@ -1,0 +1,183 @@
+{% set device_name = device_labels.get(device, device) %}
+{% set bias_name = bias_labels.get(bias, bias) %}
+{% set is_mosfet = device != "jfet" %}
+<section class="card schematic-card">
+  <h2>Circuit Schematic — {{ device_name }} · {{ bias_name }}</h2>
+  <div class="schematic-wrap">
+    <svg class="schematic-svg" viewBox="0 0 700 370" role="img"
+         aria-label="Circuit schematic for {{ device_name }} {{ bias_name }}"
+         data-device="{{ device }}" data-bias="{{ bias }}"
+         data-device-symbol="{% if is_mosfet %}mosfet{% else %}jfet{% endif %}">
+      <!-- VDD supply terminal -->
+      <g data-component="vdd">
+        <circle class="supply-node" cx="500" cy="38" r="5"/>
+        <text class="schematic-label" x="500" y="20" text-anchor="middle">VDD = {{ form_values.get('vdd') or '?' }} V</text>
+      </g>
+
+      {% if bias == "divider" %}
+      <!-- VDD rail feeds the divider R1 branch -->
+      <line class="wire" x1="500" y1="38" x2="180" y2="38"/>
+      {% endif %}
+
+      <!-- Drain resistor RD from VDD to drain -->
+      <g data-component="rd">
+        <line class="wire" x1="500" y1="38" x2="500" y2="62"/>
+        <rect class="resistor" x="487" y="62" width="26" height="46" rx="4"/>
+        <line class="wire" x1="500" y1="108" x2="500" y2="130"/>
+        <line class="wire" x1="500" y1="130" x2="362" y2="130"/>
+        <line class="wire" x1="362" y1="130" x2="362" y2="145"/>
+        <text class="schematic-label" x="520" y="90" text-anchor="start">RD = {{ form_values.get('rd') or '?' }} kΩ</text>
+      </g>
+
+      <!-- Device symbol: JFET (gate bar + channel) or MOSFET (gate oxide + channel) -->
+      <g class="device-symbol">
+        <line class="channel{% if device == 'emos' %} channel-emos{% endif %}" x1="362" y1="145" x2="362" y2="225"/>
+        {% if is_mosfet %}
+        <line class="gate-electrode" x1="340" y1="160" x2="340" y2="210"/>
+        <line class="oxide" x1="350" y1="150" x2="350" y2="220"/>
+        <line class="wire" x1="300" y1="185" x2="340" y2="185"/>
+        <text class="schematic-small" x="353" y="142" text-anchor="start">gate oxide</text>
+        {% else %}
+        <line class="gate-bar" x1="350" y1="160" x2="350" y2="210"/>
+        <line class="wire" x1="300" y1="185" x2="350" y2="185"/>
+        <polygon class="arrow" points="350,185 335,179 335,191"/>
+        {% endif %}
+        <text class="schematic-device-name" x="390" y="177" text-anchor="start">
+          {%- if device == "jfet" -%}N-channel JFET
+          {%- elif device == "dmos" -%}d-MOSFET (depletion)
+          {%- else -%}e-MOSFET (enhancement){%- endif -%}
+        </text>
+        <text class="schematic-small" x="376" y="200" text-anchor="start">G / D / S</text>
+      </g>
+
+      <!-- Q-point node markers and voltages from the current result -->
+      <circle class="node-marker{% if result.idq_ma is none %} idle{% endif %}" cx="362" cy="145" r="4"/>
+      <circle class="node-marker{% if result.idq_ma is none %} idle{% endif %}" cx="362" cy="225" r="4"/>
+      <circle class="node-marker{% if result.idq_ma is none %} idle{% endif %}" cx="300" cy="185" r="3.5"/>
+      <text class="schematic-small" x="390" y="138" text-anchor="start">D{% if result.vd_v is not none %} · VD = {{ fmt_num(result.vd_v) }} V{% endif %}</text>
+      <text class="schematic-small" x="264" y="172" text-anchor="middle">G{% if result.vg_v is not none %} · VG = {{ fmt_num(result.vg_v) }} V{% endif %}</text>
+      <text class="schematic-small" x="390" y="231" text-anchor="start">S{% if result.vs_v is not none %} · VS = {{ fmt_num(result.vs_v) }} V{% endif %}</text>
+
+      {% if bias in ("self", "divider") %}
+      <!-- Source resistor RS to ground -->
+      <g data-component="rs">
+        <line class="wire" x1="362" y1="225" x2="362" y2="260"/>
+        <rect class="resistor" x="349" y="260" width="26" height="46" rx="4"/>
+        <line class="wire" x1="362" y1="306" x2="362" y2="330"/>
+        <g class="ground">
+          <line x1="348" y1="330" x2="376" y2="330"/>
+          <line x1="354" y1="336" x2="370" y2="336"/>
+          <line x1="359" y1="342" x2="365" y2="342"/>
+        </g>
+        <text class="schematic-label" x="388" y="288" text-anchor="start">RS = {{ form_values.get('rs') or '?' }} kΩ</text>
+      </g>
+      {% else %}
+      <!-- Fixed and Feedback: source grounded (RS = 0) -->
+      <line class="wire" x1="362" y1="225" x2="362" y2="316"/>
+      <g class="ground">
+        <line x1="348" y1="316" x2="376" y2="316"/>
+        <line x1="354" y1="322" x2="370" y2="322"/>
+        <line x1="359" y1="328" x2="365" y2="328"/>
+      </g>
+      <text class="schematic-small" x="388" y="288" text-anchor="start">Source grounded (RS = 0)</text>
+      {% endif %}
+
+      {% if bias == "fixed" %}
+      <!-- Fixed bias: VG source and RG from gate to ground -->
+      <g data-component="vg">
+        <line class="wire" x1="300" y1="185" x2="150" y2="185"/>
+        <circle class="supply-node" cx="150" cy="185" r="5"/>
+        <text class="schematic-label" x="150" y="162" text-anchor="middle">VG = {{ form_values.get('vg') or '?' }} V</text>
+        <line class="wire" x1="150" y1="185" x2="150" y2="300"/>
+        <g class="ground">
+          <line x1="136" y1="300" x2="164" y2="300"/>
+          <line x1="142" y1="306" x2="158" y2="306"/>
+          <line x1="147" y1="312" x2="153" y2="312"/>
+        </g>
+      </g>
+      <g data-component="rg">
+        <circle class="junction" cx="230" cy="185" r="3.5"/>
+        <line class="wire" x1="230" y1="185" x2="230" y2="224"/>
+        <rect class="resistor" x="217" y="224" width="26" height="46" rx="4"/>
+        <line class="wire" x1="230" y1="270" x2="230" y2="294"/>
+        <g class="ground">
+          <line x1="216" y1="294" x2="244" y2="294"/>
+          <line x1="222" y1="300" x2="238" y2="300"/>
+          <line x1="227" y1="306" x2="233" y2="306"/>
+        </g>
+        <text class="schematic-label" x="248" y="252" text-anchor="start">RG = {{ form_values.get('rg') or '?' }} kΩ</text>
+      </g>
+      {% elif bias == "self" %}
+      <!-- Self bias: RG from gate to ground, RS at source -->
+      <g data-component="rg">
+        <line class="wire" x1="300" y1="185" x2="230" y2="185"/>
+        <line class="wire" x1="230" y1="185" x2="230" y2="225"/>
+        <rect class="resistor" x="217" y="225" width="26" height="46" rx="4"/>
+        <line class="wire" x1="230" y1="271" x2="230" y2="295"/>
+        <g class="ground">
+          <line x1="216" y1="295" x2="244" y2="295"/>
+          <line x1="222" y1="301" x2="238" y2="301"/>
+          <line x1="227" y1="307" x2="233" y2="307"/>
+        </g>
+        <text class="schematic-label" x="248" y="252" text-anchor="start">RG = {{ form_values.get('rg') or '?' }} kΩ</text>
+      </g>
+      {% elif bias == "divider" %}
+      <!-- Voltage divider: R1 from VDD to gate, R2 from gate to ground -->
+      <g data-component="r1">
+        <line class="wire" x1="180" y1="38" x2="180" y2="62"/>
+        <rect class="resistor" x="167" y="62" width="26" height="46" rx="4"/>
+        <line class="wire" x1="180" y1="108" x2="180" y2="185"/>
+        <text class="schematic-label" x="202" y="90" text-anchor="start">R1 = {{ form_values.get('r1') or '?' }} kΩ</text>
+      </g>
+      <g data-component="r2">
+        <circle class="junction" cx="180" cy="185" r="3.5"/>
+        <line class="wire" x1="180" y1="185" x2="180" y2="205"/>
+        <rect class="resistor" x="167" y="205" width="26" height="46" rx="4"/>
+        <line class="wire" x1="180" y1="251" x2="180" y2="276"/>
+        <g class="ground">
+          <line x1="166" y1="276" x2="194" y2="276"/>
+          <line x1="172" y1="282" x2="188" y2="282"/>
+          <line x1="177" y1="288" x2="183" y2="288"/>
+        </g>
+        <text class="schematic-label" x="202" y="232" text-anchor="start">R2 = {{ form_values.get('r2') or '?' }} kΩ</text>
+      </g>
+      <line class="wire" x1="180" y1="185" x2="300" y2="185"/>
+      {% elif bias == "feedback" %}
+      <!-- Drain feedback: RG wired from Drain to Gate, source grounded -->
+      <g data-component="rg" data-connection="drain-to-gate">
+        <circle class="junction" cx="362" cy="130" r="3.5"/>
+        <line class="wire" x1="362" y1="130" x2="210" y2="130"/>
+        <line class="wire" x1="210" y1="130" x2="210" y2="140"/>
+        <rect class="resistor" x="197" y="140" width="26" height="36" rx="4"/>
+        <line class="wire" x1="210" y1="176" x2="210" y2="185"/>
+        <line class="wire" x1="210" y1="185" x2="300" y2="185"/>
+        <text class="schematic-label" x="225" y="119" text-anchor="start">RG = {{ form_values.get('rg') or '?' }} kΩ (Drain → Gate)</text>
+      </g>
+      {% endif %}
+    </svg>
+  </div>
+
+  <p class="schematic-caption">
+    <strong>IG ≈ 0:</strong> กระแส gate เป็นศูนย์ จึงไม่มีแรงดันตกคร่อม RG และไม่มีผลต่อ DC bias
+    (RG ใช้กำหนดเส้นทาง bias ที่ gate เท่านั้น; divider ไม่มี DC loading จาก gate)
+  </p>
+  <ul class="schematic-summary">
+    <li><strong>Device:</strong> {{ device_name }} (N-channel)</li>
+    <li><strong>VDD:</strong> {{ form_values.get('vdd') or '?' }} V · <strong>RD:</strong> {{ form_values.get('rd') or '?' }} kΩ</li>
+    {% if bias == "fixed" %}<li><strong>VG:</strong> {{ form_values.get('vg') or '?' }} V</li>{% endif %}
+    {% if bias in ("self", "divider") %}<li><strong>RS:</strong> {{ form_values.get('rs') or '?' }} kΩ</li>{% endif %}
+    {% if bias in ("fixed", "self", "feedback") %}<li><strong>RG:</strong> {{ form_values.get('rg') or '?' }} kΩ (IG ≈ 0 ไม่มีผล DC)</li>{% endif %}
+    {% if bias == "divider" %}<li><strong>R1 / R2:</strong> {{ form_values.get('r1') or '?' }} kΩ / {{ form_values.get('r2') or '?' }} kΩ</li>{% endif %}
+    <li><strong>Bias relation:</strong>
+      {% if bias == "fixed" %}<code>VGS = VG</code>
+      {% elif bias == "self" %}<code>VG = 0; VGS = −ID·RS</code>
+      {% elif bias == "divider" %}<code>VG = VDD·R2/(R1+R2); VGS = VG − ID·RS</code>
+      {% else %}<code>VG = VD; VGS = VDD − ID·RD</code>{% endif %}
+    </li>
+    <li><strong>Q-point:</strong>
+      {% if result.idq_ma is not none %}
+      IDQ = {{ fmt_num(result.idq_ma) }} mA, VGSQ = {{ fmt_num(result.vgsq_v) }} V, VDSQ = {{ fmt_num(result.vdsq_v) }} V
+      {% else %}— ไม่มี Q-point ที่ยืนยันได้{% endif %}
+    </li>
+  </ul>
+</section>

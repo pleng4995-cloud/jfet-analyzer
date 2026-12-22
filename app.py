@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import math
+import platform as py_platform
+import sys
 from dataclasses import dataclass, replace
+from importlib import metadata
 
 from flask import Flask, render_template, request
 
@@ -323,6 +326,24 @@ def _param_summary(inp: eng.CircuitInput) -> str:
     return ", ".join(parts)
 
 
+def _package_version(name: str) -> str:
+    try:
+        return metadata.version(name)
+    except metadata.PackageNotFoundError:
+        return "not installed"
+
+
+def _environment_info() -> dict[str, str]:
+    return {
+        "python": f"Python {sys.version.split()[0]}",
+        "flask": _package_version("Flask"),
+        "jinja2": _package_version("Jinja2"),
+        "matplotlib": _package_version("matplotlib"),
+        "backend": "Agg",
+        "platform": f"{py_platform.system()} {py_platform.release()}".strip(),
+    }
+
+
 def build_validation_context() -> dict:
     """Build live validation evidence for the /validation page."""
     checks = fp.check_coverage()
@@ -383,6 +404,7 @@ def build_validation_context() -> dict:
         "consistency_passed": sum(1 for row in consistency if row.passed),
         "limits_passed": sum(1 for item in limits if item.passed),
         "param_summary": _param_summary,
+        "environment": _environment_info(),
     }
 
 
