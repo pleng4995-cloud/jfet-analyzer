@@ -6,7 +6,7 @@ Units are consistently V, mA, and kOhm; K is in mA/V^2.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 STATUS_MODEL_VALID = "MODEL_VALID"
 STATUS_WARNING_OHMIC = "WARNING_OHMIC"
@@ -348,3 +348,382 @@ def invalid_result(device: str, bias: str, errors: list[str]) -> AnalyzeResult:
         errors=error_list,
         plot_ready=False,
     )
+
+
+def _build_equations(
+    inp: CircuitInput,
+    result: AnalyzeResult,
+    a: float,
+    b: float,
+    vth: float,
+    vg_div: float | None,
+) -> list[EquationStep]:
+    """Build the five equation steps shown in the UI and validation docs."""
+    steps: list[EquationStep] = []
+
+    if inp.device in ("jfet", "dmos"):
+        name = "JFET" if inp.device == "jfet" else "d-MOSFET"
+        domain = (
+            "Domain: VP <= VGS <= 0 (VGS > 0 is INVALID)"
+            if inp.device == "jfet"
+            else "Domain: VGS >= VP"
+        )
+        step1_lines = [
+            f"{name} Shockley law: ID = IDSS * (1 - VGS/VP)^2",
+            f"IDSS = {fmt_num(inp.idss_ma)} mA, VP = {fmt_num(inp.vp_v)} V",
+            f"Substitute: ID = {fmt_num(inp.idss_ma)} * (1 - VGS / ({fmt_num(inp.vp_v)}))^2 mA",
+            domain,
+        ]
+    else:
+        step1_lines = [
+            "e-MOSFET square law: ID = K * (VGS - VT)^2",
+            f"K = {fmt_num(inp.k_ma_per_v2)} mA/V^2, VT = {fmt_num(inp.vt_v)} V",
+            f"Substitute: ID = {fmt_num(inp.k_ma_per_v2)} * (VGS - ({fmt_num(inp.vt_v)}))^2 mA",
+            "Domain: VGS > VT (VGS <= VT is Cutoff)",
+        ]
+    steps.append(EquationStep("1. Device Law", step1_lines))
+
+    bias_lines = [
+        f"Bias relation: VGS = a - b*ID, a = {fmt_num(a)} V, b = {fmt_num(b)} kOhm"
+    ]
+    if inp.bias == "fixed":
+        bias_lines.extend(
+            [
+                "Fixed bias: VGS = VG (RS = 0 kOhm, source grounded)",
+                f"VG = {fmt_num(inp.vg_v)} V",
+                f"RG = {fmt_num(inp.rg_kohm)} kOhm: IG ~ 0, no DC effect",
+            ]
+        )
+    elif inp.bias == "self":
+        bias_lines.extend(
+            [
+                "Self bias: VG = 0 V, VGS = -ID * RS",
+                f"RS = {fmt_num(inp.rs_kohm)} kOhm",
+                f"RG = {fmt_num(inp.rg_kohm)} kOhm: IG ~ 0, no DC effect",
+            ]
+        )
+    elif inp.bias == "divider":
+        bias_lines.extend(
+            [
+                "Divider bias: VG = VDD * R2 / (R1 + R2)",
+                f"VG = {fmt_num(inp.vdd_v)} * {fmt_num(inp.r2_kohm)} / "
+                f"({fmt_num(inp.r1_kohm)} + {fmt_num(inp.r2_kohm)}) = {fmt_num(vg_div)} V",
+                f"VGS = VG - ID * RS, RS = {fmt_num(inp.rs_kohm)} kOhm",
+                "Gate current IG ~ 0: no DC loading on divider",
+            ]
+        )
+    elif inp.bias == "feedback":
+        bias_lines.extend(
+            [
+                "Feedback bias: VG = VD",
+                "VGS = VDD - ID * RD (RS = 0 kOhm, source grounded)",
+                f"VGS = {fmt_num(inp.vdd_v)} - ID * {fmt_num(inp.rd_kohm)}",
+                f"RG = {fmt_num(inp.rg_kohm)} kOhm: IG ~ 0, no DC effect",
+            ]
+        )
+    steps.append(EquationStep("2. Bias Relation", bias_lines))
+
+    if result.status == STATUS_CUTOFF:
+        step3_lines = [
+            f"Cutoff check: VGS at ID=0 is a = {fmt_num(a)} V <= Vth = {fmt_num(vth)} V",
+            "Cutoff: IDQ = 0.0000 mA, no quadratic needed",
+        ]
+        steps.append(EquationStep("3. Cutoff Check", step3_lines))
+    else:
+        quad = result.quadratic
+        step3_lines = [
+            "Quadratic form: A*ID^2 + B*ID + C = 0",
+        ]
+        if quad is not None:
+            step3_lines.extend(
+                [
+                    f"A = {fmt_num(quad.a, 6)}",
+                    f"B = {fmt_num(quad.b, 6)}",
+                    f"C = {fmt_num(quad.c, 6)}",
+                    f"Coefficients: {fmt_num(quad.a)}*ID^2 + ({fmt_num(quad.b)})*ID + "
+                    f"({fmt_num(quad.c)}) = 0",
+                ]
+            )
+            if quad.is_linear:
+                step3_lines.append("Linear fallback (A=0): ID = -C/B")
+            else:
+                step3_lines.append(
+                    f"Discriminant: D = B^2 - 4*A*C = {fmt_num(quad.discriminant, 6)}"
+                )
+            if quad.roots:
+                step3_lines.append(
+                    "Roots: "
+                    + ", ".join(f"ID = {fmt_num(root, 6)} mA" for root in quad.roots)
+                )
+            else:
+                step3_lines.append("Roots: none (no real roots)")
+        steps.append(EquationStep("3. Quadratic Equation", step3_lines))
+
+    step4_lines: list[str] = []
+    if result.status == STATUS_CUTOFF:
+        step4_lines.append("Cutoff: IDQ = 0 mA; no active root.")
+    elif result.roots:
+        for candidate in result.roots:
+            verdict = "ACCEPT" if candidate.accepted else "REJECT"
+            step4_lines.append(
+                f"ID = {fmt_num(candidate.id_ma, 6)} mA -> "
+                f"VGS = {fmt_num(candidate.vgs_v)} V, VDS = {fmt_num(candidate.vds_v)} V -> "
+                f"{verdict}: {candidate.reason}"
+            )
+        if result.selected_root_ma is not None:
+            step4_lines.append(
+                f"Selected: IDQ = {fmt_num(result.selected_root_ma)} mA "
+                "(lowest accepted ID)"
+            )
+        else:
+            step4_lines.append("No physical Q-point: all candidate roots rejected")
+    else:
+        step4_lines.append("No real roots from quadratic; no Q-point")
+    steps.append(EquationStep("4. Root Selection", step4_lines))
+
+    if result.status == STATUS_CUTOFF:
+        step5_lines = [
+            f"VG = {fmt_num(result.vg_v)} V, VS = 0.0000 V, VD = {fmt_num(result.vd_v)} V",
+            f"VGSQ = {fmt_num(result.vgsq_v)} V, VDSQ = {fmt_num(result.vdsq_v)} V",
+            "Region: Cutoff (IDQ = 0; region check N/A)",
+        ]
+    elif result.idq_ma is not None:
+        verdict = "PASS" if result.check_pass else "FAIL"
+        step5_lines = [
+            f"VG = {fmt_num(result.vg_v)} V, VS = IDQ*RS_eff = {fmt_num(result.vs_v)} V, "
+            f"VD = VDD - IDQ*RD = {fmt_num(result.vd_v)} V",
+            f"VGSQ = {fmt_num(result.vgsq_v)} V, VDSQ = {fmt_num(result.vdsq_v)} V",
+            f"Check: VDS = {fmt_num(result.vdsq_v)} V vs VGS - Vth = "
+            f"{fmt_num(result.check_rhs_v)} V -> {verdict}",
+            f"Region: {result.region}",
+        ]
+        if result.status == STATUS_MODEL_VALID:
+            step5_lines.append("Result: MODEL_VALID (ideal saturation model)")
+        elif result.status == STATUS_WARNING_OHMIC:
+            step5_lines.append(
+                "Result: WARNING_OHMIC (saturation model does not cover this Q-point)"
+            )
+    else:
+        step5_lines = [
+            "No physical Q-point; node voltages and region check unavailable.",
+            "Region: No physical root",
+        ]
+    steps.append(EquationStep("5. Node Voltages and Region Check", step5_lines))
+    return steps
+
+
+def analyze(inp: CircuitInput) -> AnalyzeResult:
+    """Analyze a FET bias circuit and return a complete result."""
+    errors = validate_inputs(inp)
+    if errors:
+        result = invalid_result(inp.device, inp.bias, errors)
+        result.inputs = inp
+        return result
+
+    a, b = bias_constants(inp)
+    rs_eff = effective_rs_kohm(inp)
+    vth = inp.vp_v if inp.device in ("jfet", "dmos") else inp.vt_v
+    vg_div = a if inp.bias == "divider" else None
+
+    if a <= vth + TOL:
+        vd = float(inp.vdd_v)
+        vg_node = vd if inp.bias == "feedback" else a
+        result = AnalyzeResult(
+            inputs=inp,
+            device=inp.device,
+            bias=inp.bias,
+            status=STATUS_CUTOFF,
+            region="Cutoff",
+            message=(
+                f"Cutoff: VGS = {fmt_num(a)} V <= Vth = {fmt_num(vth)} V; "
+                "IDQ = 0 mA"
+            ),
+            idq_ma=0.0,
+            vgsq_v=float(a),
+            vdsq_v=float(vd),
+            vg_v=float(vg_node),
+            vs_v=0.0,
+            vd_v=float(vd),
+            vth_v=float(vth),
+            check_rhs_v=float(a - vth),
+            check_pass=None,
+            selected_root_ma=0.0,
+            vg_div_v=float(vg_div) if vg_div is not None else None,
+            plot_ready=True,
+        )
+        result.equations = _build_equations(inp, result, a, b, vth, vg_div)
+        return result
+
+    coeff_a, coeff_b, coeff_c = quadratic_coefficients(inp, a, b)
+    roots, discriminant, is_linear = solve_quadratic(coeff_a, coeff_b, coeff_c)
+    quadratic = QuadraticInfo(
+        a=coeff_a,
+        b=coeff_b,
+        c=coeff_c,
+        discriminant=discriminant,
+        is_linear=is_linear,
+        roots=tuple(roots),
+    )
+
+    candidates: list[RootCandidate] = []
+    for root in roots:
+        vgs = a - b * root
+        vds = inp.vdd_v - root * (inp.rd_kohm + rs_eff)
+        if -TOL <= vds < 0.0:
+            vds = 0.0
+
+        reason = ""
+        if root <= 1e-12:
+            reason = "ID <= 0 mA: รากไม่นำกระแส"
+        elif inp.device == "jfet":
+            if vgs > TOL:
+                reason = "VGS > 0: JFET gate forward bias (โมเดลไม่รองรับ)"
+            elif vgs < inp.vp_v - TOL:
+                reason = (
+                    f"VGS = {fmt_num(vgs)} V < VP = {fmt_num(inp.vp_v)} V "
+                    "(นอกย่าน JFET)"
+                )
+        elif inp.device == "dmos":
+            if vgs < inp.vp_v - TOL:
+                reason = (
+                    f"VGS = {fmt_num(vgs)} V < VP = {fmt_num(inp.vp_v)} V "
+                    "(นอกย่าน d-MOSFET)"
+                )
+        else:
+            if vgs < inp.vt_v - TOL:
+                reason = (
+                    f"VGS = {fmt_num(vgs)} V < VT = {fmt_num(inp.vt_v)} V "
+                    "(ไม่นำกระแส e-MOSFET)"
+                )
+        if not reason and vds < -TOL:
+            reason = f"VDS = {fmt_num(vds)} V < 0 V: ไม่ใช่ย่าน saturation ที่เป็นไปได้"
+
+        accepted = not reason
+        if accepted:
+            reason = "ผ่านเงื่อนไขทางกายภาพ"
+        candidates.append(
+            RootCandidate(
+                id_ma=float(root),
+                vgs_v=float(vgs),
+                vds_v=float(vds),
+                accepted=accepted,
+                reason=reason,
+            )
+        )
+
+    accepted_indices = [i for i, c in enumerate(candidates) if c.accepted]
+    if not accepted_indices:
+        if inp.device == "jfet" and any(
+            "forward bias" in c.reason for c in candidates
+        ):
+            result = AnalyzeResult(
+                inputs=inp,
+                device=inp.device,
+                bias=inp.bias,
+                status=STATUS_INVALID,
+                region="Invalid",
+                message=(
+                    "JFET gate forward bias: VGS > 0 ไม่รองรับโมเดล "
+                    "(INVALID)"
+                ),
+                errors=[
+                    "JFET gate forward bias: VGS > 0 ไม่รองรับโมเดล (INVALID)"
+                ],
+                roots=candidates,
+                quadratic=quadratic,
+                vth_v=float(vth),
+                vg_div_v=float(vg_div) if vg_div is not None else None,
+                plot_ready=False,
+            )
+            return result
+
+        result = AnalyzeResult(
+            inputs=inp,
+            device=inp.device,
+            bias=inp.bias,
+            status=STATUS_NO_PHYSICAL_ROOT,
+            region="No physical root",
+            message=(
+                "NO_PHYSICAL_ROOT: ไม่มีรากที่ผ่านเงื่อนไขทางกายภาพ "
+                "(no valid intersection between device and bias equations)"
+            ),
+            roots=candidates,
+            quadratic=quadratic,
+            vth_v=float(vth),
+            vg_div_v=float(vg_div) if vg_div is not None else None,
+            plot_ready=True,
+        )
+        result.equations = _build_equations(inp, result, a, b, vth, vg_div)
+        return result
+
+    best_idx = min(accepted_indices, key=lambda i: candidates[i].id_ma)
+    for i, candidate in enumerate(candidates):
+        if i == best_idx:
+            candidates[i] = replace(
+                candidate,
+                accepted=True,
+                reason="เลือกเป็น Q-point (ID ต่ำสุดที่ผ่านเงื่อนไข)",
+            )
+        elif candidate.accepted:
+            candidates[i] = replace(
+                candidate,
+                accepted=False,
+                reason="มีหลายรากที่ผ่านเกณฑ์ — เลือกราก ID ต่ำสุด (tie-break)",
+            )
+
+    selected = candidates[best_idx]
+    idq = selected.id_ma
+    vgsq = a - b * idq
+    vs = idq * rs_eff
+    vd = inp.vdd_v - idq * inp.rd_kohm
+    vg = vd if inp.bias == "feedback" else a
+    vdsq = vd - vs
+    if -TOL <= vdsq < 0.0:
+        vdsq = 0.0
+    check_rhs = vgsq - vth
+    check_pass = (vdsq + TOL) >= check_rhs
+
+    if check_pass:
+        status = STATUS_MODEL_VALID
+        region = "Saturation"
+        message = (
+            "Q-point อยู่ในย่าน Saturation — ยืนยันได้ภายใต้ ideal saturation model"
+        )
+        warnings: list[str] = []
+    else:
+        status = STATUS_WARNING_OHMIC
+        region = "Ohmic"
+        message = (
+            "WARNING_OHMIC: Q-point อยู่ในย่าน Ohmic (VDS < VGS - Vth) — "
+            "สมการ saturation ไม่ครอบคลุม; ไม่ยืนยันผล"
+        )
+        warnings = [
+            "VDS < VGS - Vth: saturation model is not valid in the Ohmic region; "
+            "do not treat this Q-point as confirmed"
+        ]
+
+    result = AnalyzeResult(
+        inputs=inp,
+        device=inp.device,
+        bias=inp.bias,
+        status=status,
+        region=region,
+        message=message,
+        warnings=warnings,
+        idq_ma=float(idq),
+        vgsq_v=float(vgsq),
+        vdsq_v=float(vdsq),
+        vg_v=float(vg),
+        vs_v=float(vs),
+        vd_v=float(vd),
+        vth_v=float(vth),
+        check_rhs_v=float(check_rhs),
+        check_pass=bool(check_pass),
+        selected_root_ma=float(idq),
+        roots=candidates,
+        quadratic=quadratic,
+        vg_div_v=float(vg_div) if vg_div is not None else None,
+        plot_ready=True,
+    )
+    result.equations = _build_equations(inp, result, a, b, vth, vg_div)
+    return result
