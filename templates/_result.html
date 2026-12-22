@@ -1,0 +1,115 @@
+<section class="card result-card">
+  <div class="status-banner status-{{ result.status|lower }}">
+    <div class="status-main">
+      <span class="status-code">{{ result.status }}</span>
+      <span class="status-region">Region: {{ result.region }}</span>
+    </div>
+    <div class="status-meta">
+      {{ device_labels.get(result.device, result.device) }} · {{ bias_labels.get(result.bias, result.bias) }}
+    </div>
+    <p class="status-message">{{ result.message }}</p>
+  </div>
+
+  {% if result.errors %}
+  <div class="alert alert-error">
+    <strong>Errors</strong>
+    <ul>
+      {% for e in result.errors %}
+      <li>{{ e }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  {% if result.warnings %}
+  <div class="alert alert-warning">
+    <strong>Warnings</strong>
+    <ul>
+      {% for w in result.warnings %}
+      <li>{{ w }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <h2>Q-Point &amp; Node Voltages</h2>
+  {% if result.idq_ma is none %}
+  <p class="no-q">— ไม่มี Q-point ที่ยืนยันได้</p>
+  {% else %}
+  <div class="table-wrap">
+    <table class="data-table q-table">
+      <tbody>
+        <tr><th>IDQ (mA)</th><td>{{ fmt_num(result.idq_ma) }}</td></tr>
+        <tr><th>VGSQ (V)</th><td>{{ fmt_num(result.vgsq_v) }}</td></tr>
+        <tr><th>VDSQ (V)</th><td>{{ fmt_num(result.vdsq_v) }}</td></tr>
+        <tr><th>VG (V)</th><td>{{ fmt_num(result.vg_v) }}</td></tr>
+        <tr><th>VS (V)</th><td>{{ fmt_num(result.vs_v) }}</td></tr>
+        <tr><th>VD (V)</th><td>{{ fmt_num(result.vd_v) }}</td></tr>
+        <tr><th>VGSQ − Vth (V)</th><td>{{ fmt_num(result.check_rhs_v) }}</td></tr>
+        <tr>
+          <th>Region check: VDS ≥ VGS − Vth</th>
+          <td>
+            {% if result.check_pass is none %}N/A{% elif result.check_pass %}PASS{% else %}FAIL{% endif %}
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {% if result.quadratic %}
+  <h2>Quadratic Coefficients</h2>
+  <div class="table-wrap">
+    <table class="data-table quadratic-table">
+      <tbody>
+        <tr><th>A</th><td>{{ fmt_num(result.quadratic.a, 6) }}</td></tr>
+        <tr><th>B</th><td>{{ fmt_num(result.quadratic.b, 6) }}</td></tr>
+        <tr><th>C</th><td>{{ fmt_num(result.quadratic.c, 6) }}</td></tr>
+        <tr><th>Discriminant D = B² − 4AC</th><td>{{ fmt_num(result.quadratic.discriminant, 6) }}</td></tr>
+        <tr><th>Form</th><td>{% if result.quadratic.is_linear %}Linear (A ≈ 0){% else %}Quadratic{% endif %}</td></tr>
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {% if result.roots %}
+  <h2>Quadratic Roots &amp; Selection</h2>
+  <div class="table-wrap">
+    <table class="data-table roots-table">
+      <thead>
+        <tr>
+          <th>ID (mA)</th>
+          <th>VGS (V)</th>
+          <th>VDS (V)</th>
+          <th>ผล</th>
+          <th>เหตุผล</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in result.roots %}
+        <tr class="{% if r.accepted %}root-accept{% else %}root-reject{% endif %}">
+          <td>{{ fmt_num(r.id_ma) }}</td>
+          <td>{{ fmt_num(r.vgs_v) }}</td>
+          <td>{{ fmt_num(r.vds_v) }}</td>
+          <td>{% if r.accepted %}ACCEPT{% else %}REJECT{% endif %}</td>
+          <td>{{ r.reason }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {% if result.equations %}
+  <h2>Equations (Substituted Values)</h2>
+  <div class="equations">
+    {% for step in result.equations %}
+    <div class="equation-step">
+      <h3>{{ step.title }}</h3>
+      <pre>{% for line in step.lines %}{{ line }}
+{% endfor %}</pre>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>

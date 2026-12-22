@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Lab 06 — FET Bias &amp; Q-Point Analyzer{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <div class="brand">
+        <span class="brand-code">Lab 06</span>
+        <h1>FET Bias &amp; Q-Point Analysis</h1>
+        <p class="tagline">Interactive DC bias analyzer — JFET / d-MOSFET / e-MOSFET</p>
+      </div>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="/" class="{% block nav_analyzer %}{% endblock %}">Analyzer</a>
+        <a href="/validation" class="{% block nav_validation %}{% endblock %}">Validation</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">Lab 06 — Ideal DC saturation model. Units: V, mA, kΩ, K (mA/V²). Local / offline.</div>
+  </footer>
+</body>
+</html>

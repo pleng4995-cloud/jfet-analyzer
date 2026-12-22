@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Analyzer — Lab 06 FET Bias &amp; Q-Point Analysis{% endblock %}
+{% block nav_analyzer %}active{% endblock %}
+{% block content %}
+
+<section class="card presets-card">
+  <h2>Preset Cases EE01–EE09</h2>
+  <div class="chip-row">
+    {% for p in presets %}
+    <a class="chip{% if active_preset == p.code %} active{% endif %}" href="/?preset={{ p.code }}">
+      <span class="chip-code">{{ p.code }}</span>
+      <span class="chip-label">{{ p.title }}</span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card tabs-card">
+  <div class="tab-groups">
+    <div class="tab-group">
+      <span class="tab-group-label">Device</span>
+      <div class="tab-row">
+        {% for t in device_tabs %}
+        <a class="tab{% if t.active %} active{% endif %}" href="/?preset={{ t.code }}">{{ t.label }}</a>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="tab-group">
+      <span class="tab-group-label">Bias</span>
+      <div class="tab-row">
+        {% for t in bias_tabs %}
+        <a class="tab{% if t.active %} active{% endif %}" href="/?preset={{ t.code }}">{{ t.label }}</a>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="layout-grid">
+  <section class="card input-card">
+    <h2>Input Parameters</h2>
+    <p class="muted current-combo">
+      {{ device_labels.get(device, device) }} · {{ bias_labels.get(bias, bias) }}
+      {% if active_preset %}<span class="badge">Preset {{ active_preset }}</span>{% endif %}
+    </p>
+    <form method="get" action="/" class="input-form">
+      <input type="hidden" name="device" value="{{ device }}">
+      <input type="hidden" name="bias" value="{{ bias }}">
+      <div class="form-grid">
+        {% for f in form_fields %}
+        <label class="field" for="f-{{ f.key }}">
+          <span class="field-label">{{ f.label }} <small>({{ f.unit }})</small></span>
+          <input id="f-{{ f.key }}" name="{{ f.key }}" type="text" inputmode="decimal" value="{{ f.value }}" autocomplete="off">
+          <span class="field-hint">{{ f.hint }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      <button type="submit" class="btn-primary">คำนวณ / อัปเดต Q-point</button>
+    </form>
+  </section>
+
+  <div class="result-column">
+    {% include "_result.html" %}
+  </div>
+</div>
+
+<section class="card graphs-card">
+  <h2>กราฟจากผลคำนวณจริง</h2>
+  {% if transfer_uri and loadline_uri %}
+  <div class="graphs-grid">
+    <figure class="graph">
+      <img src="{{ transfer_uri }}" alt="Transfer Characteristic and Bias Line">
+      <figcaption>Transfer Characteristic × Bias Line (VGS–ID) และจุด Q</figcaption>
+    </figure>
+    <figure class="graph">
+      <img src="{{ loadline_uri }}" alt="DC Drain Load Line">
+      <figcaption>DC Drain Load Line (VDS–ID) และจุด Q</figcaption>
+    </figure>
+  </div>
+  {% else %}
+  <p class="placeholder">ไม่สร้างกราฟเพราะ input/เงื่อนไขไม่ผ่าน — ไม่มี Q-point ที่ยืนยันได้</p>
+  {% endif %}
+</section>
+
+<section class="card sensitivity-card">
+  <h2>Sensitivity Study</h2>
+  {% if sensitivity %}
+  <div class="table-wrap">
+    <table class="data-table sensitivity-table">
+      <thead>
+        <tr>
+          <th>การเปลี่ยนแปลง</th>
+          <th>ค่าใหม่</th>
+          <th>Status</th>
+          <th>IDQ (mA)</th>
+          <th>VGSQ (V)</th>
+          <th>VDSQ (V)</th>
+          <th>ΔIDQ (mA)</th>
+          <th>ทิศทาง</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in sensitivity %}
+        <tr>
+          <td>{{ row.label }}</td>
+          <td>{{ fmt_num(row.new_value) }} {{ row.unit }}</td>
+          <td><span class="status-pill status-{{ row.status|lower }}">{{ row.status }}</span></td>
+          <td>{{ fmt_num(row.idq_ma) }}</td>
+          <td>{{ fmt_num(row.vgsq_v) }}</td>
+          <td>{{ fmt_num(row.vdsq_v) }}</td>
+          <td>{{ fmt_num(row.delta_idq_ma) }}</td>
+          <td>
+            {% if row.delta_idq_ma is none %}—
+            {% elif row.delta_idq_ma > 1e-9 %}IDQ เพิ่มขึ้น
+            {% elif row.delta_idq_ma < -1e-9 %}IDQ ลดลง
+            {% else %}IDQ ไม่เปลี่ยน{% endif %}
+          </td>
+          <td><a class="btn-link" href="/?{{ row.query }}">ใช้ค่านี้</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">ไม่มี sensitivity (ผลยังไม่ยืนยัน)</p>
+  {% endif %}
+</section>
+
+{% endblock %}
